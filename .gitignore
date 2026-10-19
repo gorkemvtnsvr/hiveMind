@@ -1,0 +1,5 @@
+veri/
+.env
+secrets/
+token*.json
+__pycache__/

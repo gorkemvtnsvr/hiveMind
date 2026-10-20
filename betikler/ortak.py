@@ -1,0 +1,68 @@
+"""Hive Mind ortak yardımcıları: yollar, olay günlüğü, araçsız/salt-okur claude çağrısı, metin süzme."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+KOK = Path(__file__).resolve().parent.parent
+AGENTWORK = KOK.parent / "agentWork"
+VERI = KOK / "veri"
+ISTEMLER = KOK / "istemler"
+ZAMAN_ASIMI = 600   # bir claude oturumunun en uzun süresi (sn)
+
+GORUNMEZ = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
+
+
+def temizle(metin: object, sinir: int) -> str:
+    """Görünmez/denetim karakterlerini atar, uzunluğu sınırlar. Veri olarak taşınacak her metin buradan geçer."""
+    return GORUNMEZ.sub("", str(metin or ""))[:sinir]
+
+
+def olay_yaz(ajan: str, olay: str) -> None:
+    dizin = VERI / "olaylar"
+    dizin.mkdir(parents=True, exist_ok=True)
+    simdi = datetime.now()
+    with (dizin / f"{simdi.date().isoformat()}.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"zaman": simdi.isoformat(timespec="seconds"), "ajan": ajan, "olay": olay},
+                           ensure_ascii=False) + "\n")
+
+
+def istem_oku(ad: str) -> str:
+    return (ISTEMLER / ad).read_text(encoding="utf-8")
+
+
+def claude_calistir(girdi: str, *, model: str, cwd: Path, araclar: str = "", izin: str = "",
+                    sistem: str | None = None, ek_istem: str | None = None, ayar: str | None = None,
+                    devam: str | None = None, yasak: str = "", mcp: Path | None = None) -> dict:
+    """Metin stdin'den gider (kabuk kaçışı yok). araclar="" → hiç yerleşik araç yok.
+    MCP: yalnız `mcp` ile verilen yapılandırma yüklenir (--strict-mcp-config); verilmezse hiç MCP yok."""
+    komut = [shutil.which("claude") or "claude", "-p", "--output-format", "json", "--model", model,
+             "--strict-mcp-config", "--tools", araclar]
+    if mcp:
+        komut += ["--mcp-config", str(mcp)]
+    if ayar:
+        komut += ["--settings", ayar]
+    if izin:
+        komut += ["--allowedTools", izin]
+    if yasak:
+        komut += ["--disallowedTools", yasak]
+    if sistem:
+        komut += ["--system-prompt", sistem]
+    if ek_istem:
+        komut += ["--append-system-prompt", ek_istem]
+    if devam:
+        komut += ["--resume", devam]
+    try:
+        sonuc = subprocess.run(komut, input=girdi, capture_output=True, text=True, encoding="utf-8", cwd=cwd,
+                               timeout=ZAMAN_ASIMI,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                               | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        return json.loads(sonuc.stdout)
+    except subprocess.TimeoutExpired:
+        return {"is_error": True, "result": "zaman aşımı"}
+    except (ValueError, OSError) as hata:
+        return {"is_error": True, "result": f"çıktı okunamadı ({type(hata).__name__})"}

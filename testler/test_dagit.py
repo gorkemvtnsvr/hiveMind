@@ -230,5 +230,94 @@ class Yetkiler(SefCalistirOrtam):
         self.assertTrue(any(y.startswith("Read(./.env") for y in yasak))
 
 
+class ArastirCalistir(unittest.TestCase):
+    """arastir_calistir: yalnız WebSearch/WebFetch; dosya okuma ve yazma yasak; boş klasör; sonnet."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.kok = Path(self._tmp.name).resolve()
+        self.claude = mock.Mock(return_value={"result": sema(), "is_error": False})
+        for ad, deger in (("VERI", self.kok / "veri"), ("olay_yaz", mock.Mock()), ("claude_calistir", self.claude)):
+            p = mock.patch.object(dg, ad, deger)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_yalniz_web_araclari_ve_sonnet(self):
+        dg.arastir_calistir("insansı robotlar")
+        k = self.claude.call_args.kwargs
+        self.assertEqual(k["araclar"], "WebSearch,WebFetch")
+        self.assertEqual(k["izin"], "WebSearch,WebFetch")
+        self.assertEqual(k["model"], "sonnet")
+        self.assertNotIn("mcp", k)
+        self.assertNotIn("ayar", k)
+        self.assertIn("JSON", k["ek_istem"])
+
+    def test_okuma_yazma_kabuk_ve_ajan_yasak(self):
+        dg.arastir_calistir("konu")
+        yasak = self.claude.call_args.kwargs["yasak"].split(",")
+        for y in ("Read", "Glob", "Grep", "Write", "Edit", "Bash", "PowerShell", "Agent", "Task"):
+            self.assertIn(y, yasak)
+        self.assertNotIn("WebSearch", yasak)
+        self.assertNotIn("WebFetch", yasak)
+        self.assertNotIn("", yasak)
+
+    def test_bos_klasorde_calisir_depo_disinda(self):
+        dg.arastir_calistir("konu")
+        cwd = Path(self.claude.call_args.kwargs["cwd"]).resolve()
+        self.assertEqual(cwd, (Path(tempfile.gettempdir()) / "hive_arastirma_bos").resolve())
+        self.assertTrue(cwd.is_dir())
+        depo = Path(__file__).resolve().parent.parent
+        self.assertNotIn(depo, [cwd, *cwd.parents])          # hiveMind altında değil
+        self.assertNotIn(ortak.AGENTWORK.resolve(), [cwd, *cwd.parents])
+        self.assertFalse((cwd / "CLAUDE.md").exists())
+
+    def test_konu_temizlenir_ve_sinirlanir(self):
+        dg.arastir_calistir("a" + chr(0x200B) + "b" + "x" * 1000)
+        girdi = self.claude.call_args.args[0]
+        self.assertTrue(girdi.startswith("ab"))
+        self.assertEqual(len(girdi), dg.ISTEK_SINIR)
+
+    def test_gecerli_ozet(self):
+        self.claude.return_value = {"result": sema(ozet="Bulgu https://x.org"), "is_error": False}
+        s = dg.arastir_calistir("konu")
+        self.assertEqual(s, {"durum": "tamam", "ozet": "Bulgu https://x.org", "onay_bekleyen": []})
+
+    def test_hata_ve_sema_disi_cevap(self):
+        for sonuc in ({"is_error": True, "result": sema()}, {"result": "serbest metin"}, {"result": None}, {}):
+            with self.subTest(sonuc=sonuc):
+                self.claude.return_value = sonuc
+                s = dg.arastir_calistir("konu")
+                self.assertEqual(s["durum"], "hata")
+                self.assertEqual(s["onay_bekleyen"], [])
+
+    def test_olaylar(self):
+        dg.arastir_calistir("konu")
+        dg.olay_yaz.assert_has_calls([mock.call("arastir", "basladi"), mock.call("arastir", "bitti")])
+        self.claude.return_value = {"result": "bozuk"}
+        dg.arastir_calistir("konu")
+        dg.olay_yaz.assert_called_with("arastir", "hata")
+
+    def test_komut_satiri(self):
+        """claude_calistir'in gerçek komutu: yalnız web araçları, MCP yok, Read yasak, metin stdin'de."""
+        sahte = mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"result": sema()})))
+        with mock.patch.object(ortak.subprocess, "run", sahte), \
+                mock.patch.object(dg, "claude_calistir", ortak.claude_calistir):
+            dg.arastir_calistir("konu")
+        komut = sahte.call_args.args[0]
+        self.assertEqual(komut[komut.index("--tools") + 1], "WebSearch,WebFetch")
+        self.assertEqual(komut[komut.index("--allowedTools") + 1], "WebSearch,WebFetch")
+        self.assertIn("--strict-mcp-config", komut)
+        self.assertNotIn("--mcp-config", komut)
+        self.assertNotIn("--dangerously-skip-permissions", komut)
+        yasak = komut[komut.index("--disallowedTools") + 1].split(",")
+        self.assertTrue({"Read", "Glob", "Grep", "Write", "Edit", "Bash"} <= set(yasak))
+        self.assertEqual(komut[komut.index("--model") + 1], "sonnet")
+        self.assertEqual(sahte.call_args.kwargs["input"], "konu")
+        cwd = Path(sahte.call_args.kwargs["cwd"]).resolve()
+        self.assertEqual(cwd, (Path(tempfile.gettempdir()) / "hive_arastirma_bos").resolve())
+        self.assertNotIn(Path(__file__).resolve().parent.parent, [cwd, *cwd.parents])
+
+
 if __name__ == "__main__":
     unittest.main()

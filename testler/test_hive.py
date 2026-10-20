@@ -1,4 +1,5 @@
 """betikler/hive.py birim testleri. claude çağrısı sahte; yalnız geçici dizin (veri/ayna, oturum, mcp.json, öneri)."""
+import io
 import json
 import subprocess
 import sys
@@ -93,7 +94,8 @@ class Komut(Ortam):
         komut = sahte.call_args.args[0]
         self.assertEqual(komut[komut.index("--tools") + 1], "")
         izinler = komut[komut.index("--allowedTools") + 1].split(",")
-        self.assertEqual(set(izinler), {"mcp__hive__ayna_listele", "mcp__hive__ayna_oku", "mcp__hive__sef_sor"})
+        self.assertEqual(set(izinler), {f"mcp__hive__{a}" for a in ("ayna_listele", "ayna_oku", "sef_sor", "arastir", "gorev_ekle", "takvim_oner", "not_al")})
+        self.assertEqual(len(izinler), 7)
         self.assertTrue(all(i.startswith("mcp__hive__") for i in izinler))
         self.assertIn("--strict-mcp-config", komut)
         self.assertNotIn("--dangerously-skip-permissions", komut)
@@ -191,7 +193,7 @@ class Oturum(Ortam):
 class BekleyenOneri(Ortam):
     def test_gecerli_oneri_doner_ve_dosya_kalir(self):
         self.oneri_yaz(ekip="demir", istek="soru")
-        self.assertEqual(hv.bekleyen_oneri(), {"ekip": "demir", "istek": "soru"})
+        self.assertEqual(hv.bekleyen_oneri(), {"tur": "sef", "ekip": "demir", "istek": "soru"})
         self.assertTrue(self.bekleyen.exists())
 
     def test_kayitsiz_ekip_silinir(self):
@@ -259,7 +261,7 @@ class BekleyenOneri(Ortam):
         self.claude.side_effect = sahte_claude
         s = hv.mesaj("örümceğe sor")
         self.assertEqual(s["kademe"], "opus")
-        self.assertEqual(s["sef_onerisi"], {"ekip": "orumcek", "istek": "YENI"})
+        self.assertEqual(s["sef_onerisi"], {"tur": "sef", "ekip": "orumcek", "istek": "YENI"})
 
     def test_arac_kayitsiz_ekip_yazdiysa_oneri_donmez(self):
         """sef_sor ekip listesi ile hive'ın kayıtlı ekipleri ayrışırsa (örn. mansion kayıtta yok) öneri düşer."""
@@ -341,6 +343,220 @@ class Onayla(Ortam):
         self.assertEqual(metinler[0], "C")
         self.assertIn("--onayla", metinler[1])
         self.assertIn("demir", metinler[1])
+
+
+class ArastirOnerisi(Ortam):
+    """arastir araç önerisi: bekleyen_oneri'de tur/ekip, onayla yolu, onaysız çalışmama."""
+
+    def arastir_yaz(self, istek="konu", **ek):
+        self.bekleyen.write_text(json.dumps({"tur": "arastir", "istek": istek, **ek}, ensure_ascii=False),
+                                 encoding="utf-8")
+
+    def test_bekleyen_oneri_arastir_ekibi_web(self):
+        self.arastir_yaz("insansı robotlar")
+        self.assertEqual(hv.bekleyen_oneri(), {"tur": "arastir", "ekip": "web", "istek": "insansı robotlar"})
+        self.assertTrue(self.bekleyen.exists())
+
+    def test_arastir_kayitli_ekip_gerektirmez_ve_ekip_iddiasi_ezilir(self):
+        for ekip in ("demir", "kayitsiz-ekip"):
+            self.arastir_yaz("konu", ekip=ekip)
+            self.assertEqual(hv.bekleyen_oneri()["ekip"], "web")
+
+    def test_arastir_istek_dize_degilse_silinir(self):
+        for istek in (None, 5, ["a"]):
+            self.arastir_yaz(istek)
+            self.assertIsNone(hv.bekleyen_oneri())
+            self.assertFalse(self.bekleyen.exists())
+
+    def test_arastir_istek_temizlenir_ve_sinirlanir(self):
+        self.arastir_yaz("a" + chr(0x200B) + "b" + "x" * 1000)
+        s = hv.bekleyen_oneri()
+        self.assertTrue(s["istek"].startswith("ab"))
+        self.assertEqual(len(s["istek"]), hv.ISTEK_SINIR)
+
+    def test_bilinmeyen_tur_sef_sayilir_kayitsiz_ekip_silinir(self):
+        self.oneri_yaz(tur="baska", ekip="demir", istek="x")
+        self.assertEqual(hv.bekleyen_oneri(), {"tur": "sef", "ekip": "demir", "istek": "x"})
+        self.oneri_yaz(tur="baska", ekip="yok", istek="x")
+        self.assertIsNone(hv.bekleyen_oneri())
+        self.assertFalse(self.bekleyen.exists())
+
+    def test_turu_olmayan_eski_kayit_sef_sayilir(self):
+        self.oneri_yaz(ekip="demir", istek="x")
+        self.assertEqual(hv.bekleyen_oneri()["tur"], "sef")
+
+    def test_mesaj_arastir_onerisini_doner_ve_calistirmaz(self):
+        def sahte(*a, **k):
+            c = araclar_mcp.isle({"id": 1, "method": "tools/call",
+                                  "params": {"name": "arastir", "arguments": {"konu": "yeni haberler"}}})
+            self.assertFalse(c["result"]["isError"])
+            return {"result": "Öneri hazır", "session_id": "S"}
+
+        self.claude.side_effect = sahte
+        with mock.patch.object(hv, "arastir_calistir") as ac, mock.patch.object(hv, "sef_calistir") as sc:
+            s = hv.mesaj("web'de ara")
+        ac.assert_not_called()
+        sc.assert_not_called()
+        self.assertEqual(self.claude.call_count, 1)
+        self.assertEqual(s["sef_onerisi"], {"tur": "arastir", "ekip": "web", "istek": "yeni haberler"})
+        self.assertTrue(self.bekleyen.exists())
+
+    def test_onayla_arastir_yalniz_onayda_calisir(self):
+        self.arastir_yaz("insansı robotlar")
+        ac = mock.Mock(return_value={"durum": "tamam", "ozet": "Bulgular", "onay_bekleyen": []})
+        with mock.patch.object(hv, "arastir_calistir", ac), mock.patch.object(hv, "sef_calistir") as sc:
+            s = hv.onayla()
+        ac.assert_called_once_with("insansı robotlar")
+        sc.assert_not_called()
+        self.assertEqual(s, {"cevap": "[web araştırması] Bulgular", "kademe": "arastir", "sef_onerisi": None})
+        self.assertFalse(self.bekleyen.exists())
+
+    def test_onayla_arastir_tek_kullanimlik(self):
+        self.arastir_yaz("konu")
+        ac = mock.Mock(return_value={"durum": "tamam", "ozet": "o", "onay_bekleyen": []})
+        with mock.patch.object(hv, "arastir_calistir", ac):
+            hv.onayla()
+            ikinci = hv.onayla()
+        ac.assert_called_once()
+        self.assertEqual(ikinci["cevap"], "Bekleyen şef önerisi yok.")
+
+    def test_onayla_oneri_yoksa_arastir_calismaz(self):
+        with mock.patch.object(hv, "arastir_calistir") as ac:
+            hv.onayla()
+        ac.assert_not_called()
+
+    def test_onayla_sef_onerisi_arastiri_cagirmaz(self):
+        self.oneri_yaz(tur="sef", ekip="demir", istek="soru")
+        sef = mock.Mock(return_value={"durum": "tamam", "ozet": "Hazır", "onay_bekleyen": []})
+        with mock.patch.object(hv, "sef_calistir", sef), mock.patch.object(hv, "arastir_calistir") as ac:
+            s = hv.onayla()
+        ac.assert_not_called()
+        self.assertEqual(s["kademe"], "sef")
+
+    def test_onayla_arastir_hata_ozeti(self):
+        self.arastir_yaz("konu")
+        with mock.patch.object(hv, "arastir_calistir",
+                               return_value={"durum": "hata", "ozet": "olmadı", "onay_bekleyen": []}):
+            self.assertEqual(hv.onayla()["cevap"], "[web araştırması] olmadı")
+
+    def test_yeni_mesaj_dusen_arastir_icin_not_ekler(self):
+        self.arastir_yaz("konu")
+        hv.mesaj("selam")
+        self.assertIn("Sistem notu", self.claude.call_args.args[0])
+        self.assertFalse(self.bekleyen.exists())
+
+    def test_json_onayla_arastir(self):
+        self.arastir_yaz("konu")
+        girdi = io.TextIOWrapper(io.BytesIO(b""), encoding="cp1254")
+        ham = io.BytesIO()
+        cikti = io.TextIOWrapper(ham, encoding="cp1254")
+        with mock.patch.object(sys, "argv", ["hive.py", "--json", "--onayla"]), mock.patch.object(sys, "stdin", girdi), \
+                mock.patch.object(sys, "stdout", cikti), \
+                mock.patch.object(hv, "arastir_calistir",
+                                  return_value={"durum": "tamam", "ozet": "Bulgu", "onay_bekleyen": []}):
+            hv.main()
+            cikti.flush()
+        self.assertEqual(json.loads(ham.getvalue().decode("utf-8"))["kademe"], "arastir")
+
+
+class JsonBayragi(Ortam):
+    """--json: metin stdin'den, sonuç stdout'a tek satır JSON (Telegram köprüsü)."""
+
+    def calistir(self, argv, stdin_metni=""):
+        girdi = io.TextIOWrapper(io.BytesIO(stdin_metni.encode("utf-8")), encoding="cp1254")
+        cikti_ham = io.BytesIO()
+        cikti = io.TextIOWrapper(cikti_ham, encoding="cp1254")
+        with mock.patch.object(sys, "argv", ["hive.py"] + argv), mock.patch.object(sys, "stdin", girdi), \
+                mock.patch.object(sys, "stdout", cikti):
+            kod = hv.main()
+            cikti.flush()
+        return kod, cikti_ham.getvalue().decode("utf-8")
+
+    def test_metin_stdin_den_okunur_json_yazilir(self):
+        kod, cikti = self.calistir(["--json"], "merhaba dünya")
+        self.assertEqual(kod, 0)
+        self.assertEqual(json.loads(cikti), {"cevap": "cevap", "kademe": "opus", "sef_onerisi": None})
+        self.assertTrue(self.claude.call_args.args[0].startswith("Görkem: merhaba dünya"))
+        self.assertEqual(cikti.count("\n"), 1)   # tek satır
+
+    def test_turkce_karakter_utf8_gidip_gelir(self):
+        self.claude.return_value = {"result": "çğıöşü İĞ ✓", "session_id": "S"}
+        _, cikti = self.calistir(["--json"], "şğüıöç Ünicode ✓")
+        self.assertEqual(json.loads(cikti)["cevap"], "çğıöşü İĞ ✓")
+        self.assertIn("şğüıöç Ünicode ✓", self.claude.call_args.args[0])
+
+    def test_metin_argumani_yoksayilir_stdin_kullanilir(self):
+        self.calistir(["--json", "ARGUMAN"], "STDIN")
+        girdi = self.claude.call_args.args[0]
+        self.assertIn("STDIN", girdi)
+        self.assertNotIn("ARGUMAN", girdi)
+
+    def test_bos_stdin_cokertmez(self):
+        kod, cikti = self.calistir(["--json"], "")
+        self.assertEqual(kod, 0)
+        self.assertIn("cevap", json.loads(cikti))
+
+    def test_oneri_json_icinde_doner_duz_metin_yok(self):
+        def sahte(*a, **k):
+            araclar_mcp.isle({"id": 1, "method": "tools/call",
+                              "params": {"name": "sef_sor", "arguments": {"ekip": "demir", "istek": "S"}}})
+            return {"result": "C", "session_id": "s"}
+
+        self.claude.side_effect = sahte
+        _, cikti = self.calistir(["--json"], "demire sor")
+        self.assertEqual(json.loads(cikti)["sef_onerisi"], {"tur": "sef", "ekip": "demir", "istek": "S"})
+        self.assertNotIn("--onayla", cikti)       # "Öneri: ..." düz metni basılmaz
+
+    def test_durum_yolu_claude_cagirmaz(self):
+        with mock.patch.object(hv, "pano_metni", return_value="PANO"):
+            _, cikti = self.calistir(["--json"], "durum")
+        self.assertEqual(json.loads(cikti), {"cevap": "PANO", "kademe": "kod", "sef_onerisi": None})
+        self.claude.assert_not_called()
+
+    def test_hata_json_olarak_doner(self):
+        self.claude.return_value = {"is_error": True, "result": "zaman aşımı"}
+        kod, cikti = self.calistir(["--json"], "m")
+        self.assertEqual(kod, 0)
+        s = json.loads(cikti)
+        self.assertEqual(s["kademe"], "hata")
+        self.assertTrue(s["cevap"].startswith("Hata: "))
+
+    def test_json_onayla_stdin_okumaz_json_yazar(self):
+        self.oneri_yaz(ekip="demir", istek="soru")
+        sef = mock.Mock(return_value={"durum": "tamam", "ozet": "Hazır", "onay_bekleyen": ["A"]})
+        with mock.patch.object(hv, "sef_calistir", sef):
+            kod, cikti = self.calistir(["--json", "--onayla"], "BU METİN YOKSAYILMALI")
+        self.assertEqual(kod, 0)
+        sef.assert_called_once_with("demir", "soru")
+        s = json.loads(cikti)
+        self.assertEqual(s["kademe"], "sef")
+        self.assertEqual(s["cevap"].splitlines(), ["[demir şefi] Hazır", "Onay bekliyor: A"])
+        self.assertIsNone(s["sef_onerisi"])
+        self.claude.assert_not_called()
+
+    def test_json_onayla_oneri_yoksa(self):
+        _, cikti = self.calistir(["--onayla", "--json"], "")
+        self.assertEqual(json.loads(cikti), {"cevap": "Bekleyen şef önerisi yok.", "kademe": "kod", "sef_onerisi": None})
+
+    def test_json_onayla_tek_kullanimlik(self):
+        self.oneri_yaz(ekip="demir", istek="soru")
+        with mock.patch.object(hv, "sef_calistir",
+                               return_value={"durum": "tamam", "ozet": "ok", "onay_bekleyen": []}) as sef:
+            self.calistir(["--json", "--onayla"])
+            _, ikinci = self.calistir(["--json", "--onayla"])
+        sef.assert_called_once()
+        self.assertEqual(json.loads(ikinci)["cevap"], "Bekleyen şef önerisi yok.")
+
+    def test_json_olmadan_onceki_davranis_korunur(self):
+        with mock.patch.object(sys, "argv", ["hive.py", "selam"]), mock.patch("builtins.print") as yaz:
+            hv.main()
+        self.assertEqual(yaz.call_args_list[0].args[0], "cevap")
+
+    def test_yeni_json_ile_de_oturumu_siler(self):
+        self.oturum.write_text("{}", encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["hive.py", "--yeni", "--json"]), mock.patch("builtins.print"):
+            self.assertEqual(hv.main(), 0)
+        self.assertFalse(self.oturum.exists())
 
 
 if __name__ == "__main__":

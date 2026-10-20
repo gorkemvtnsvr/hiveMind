@@ -21,7 +21,7 @@ from pathlib import Path
 
 from araclar_mcp import BEKLEYEN
 from baglam import ayna_yenile
-from dagit import ISTEK_SINIR, ekip_bul, sef_calistir
+from dagit import ISTEK_SINIR, arastir_calistir, ekip_bul, sef_calistir
 from ortak import KOK, VERI, claude_calistir, istem_oku, olay_yaz, temizle
 from pano_topla import pano_kur
 
@@ -29,7 +29,8 @@ MODEL = "opus"
 OTURUM = VERI / "oturum.json"
 OTURUM_OMRU = 30 * 60
 MESAJ_SINIR = 4000
-ARAC_IZNI = "mcp__hive__ayna_listele,mcp__hive__ayna_oku,mcp__hive__sef_sor"
+ARAC_IZNI = ",".join(f"mcp__hive__{a}" for a in ("ayna_listele", "ayna_oku", "sef_sor", "arastir", "gorev_ekle",
+                                                  "takvim_oner", "not_al"))
 DURUM_DESENI = re.compile(r"^\s*(/durum|durum|pano|ne durumda(yız)?|ekipler ne durumda)\s*[?.!]*\s*$", re.I)
 
 
@@ -72,10 +73,15 @@ def bekleyen_oneri() -> dict | None:
     oneri = _oku(BEKLEYEN)
     if not oneri:
         return None
-    if ekip_bul(str(oneri.get("ekip") or "")) is None or not isinstance(oneri.get("istek"), str):
+    if not isinstance(oneri.get("istek"), str):
         BEKLEYEN.unlink(missing_ok=True)
         return None
-    return {"ekip": oneri["ekip"], "istek": temizle(oneri["istek"], ISTEK_SINIR)}
+    if oneri.get("tur") == "arastir":
+        return {"tur": "arastir", "ekip": "web", "istek": temizle(oneri["istek"], ISTEK_SINIR)}
+    if ekip_bul(str(oneri.get("ekip") or "")) is None:
+        BEKLEYEN.unlink(missing_ok=True)
+        return None
+    return {"tur": "sef", "ekip": oneri["ekip"], "istek": temizle(oneri["istek"], ISTEK_SINIR)}
 
 
 def mesaj(metin: str) -> dict:
@@ -88,7 +94,8 @@ def mesaj(metin: str) -> dict:
     onceki = bekleyen_oneri()
     BEKLEYEN.unlink(missing_ok=True)   # öneri yalnız bu mesajın cevabına ait olur
     if onceki:
-        metin += f"\n\n(Sistem notu: {onceki['ekip']} şefine bekleyen öneri onaylanmadan düştü; gerekirse yeniden öner.)"
+        ne = "web araştırması önerisi" if onceki["tur"] == "arastir" else f"{onceki['ekip']} şefine bekleyen öneri"
+        metin += f"\n\n(Sistem notu: {ne} onaylanmadan düştü; gerekirse yeniden öner.)"
     oturum = _oku(OTURUM)
     son = oturum.get("son")
     taze = isinstance(son, (int, float)) and time.time() - son < OTURUM_OMRU
@@ -110,6 +117,10 @@ def onayla() -> dict:
     BEKLEYEN.unlink(missing_ok=True)
     if not oneri:
         return {"cevap": "Bekleyen şef önerisi yok.", "kademe": "kod", "sef_onerisi": None}
+    if oneri["tur"] == "arastir":
+        ozet = arastir_calistir(oneri["istek"])
+        satirlar = [f"[web araştırması] {ozet['ozet']}"]
+        return {"cevap": "\n".join(satirlar), "kademe": "arastir", "sef_onerisi": None}
     ozet = sef_calistir(oneri["ekip"], oneri["istek"])
     satirlar = [f"[{oneri['ekip']} şefi] {ozet['ozet']}"]
     satirlar += [f"Onay bekliyor: {o}" for o in ozet["onay_bekleyen"]]
@@ -121,10 +132,17 @@ def main() -> int:
     ap.add_argument("metin", nargs="?")
     ap.add_argument("--onayla", action="store_true", help="bekleyen şef önerisini çalıştır")
     ap.add_argument("--yeni", action="store_true", help="oturumu sıfırla")
+    ap.add_argument("--json", action="store_true", help="metni stdin'den al, sonucu JSON yaz (Telegram köprüsü)")
     a = ap.parse_args()
     if a.yeni:
         OTURUM.unlink(missing_ok=True)
         print("Oturum sıfırlandı.")
+        return 0
+    if a.json:
+        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8")
+        sonuc = onayla() if a.onayla else mesaj(sys.stdin.read())
+        print(json.dumps(sonuc, ensure_ascii=False))
         return 0
     sonuc = onayla() if a.onayla else mesaj(a.metin or "")
     print(sonuc["cevap"])

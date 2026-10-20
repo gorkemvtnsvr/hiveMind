@@ -21,7 +21,7 @@ IZIN = "Read(./**),Glob,Grep"   # okuma yalnız ekibin kendi klasörü
 # Her ekipte ek okuma yasakları: Claude kimlik bilgileri, her yerdeki .env, Hive Mind'ın kendi verisi,
 # mail türevi ajan çıktıları (şef özeti Hive Mind'a gider; mail içeriği oraya taşınmasın).
 OKUMA_YASAKLARI = ["Read(~/.claude/**)", "Read(//c/Users/gorke/Desktop/**/.env*)", "Read(//c/Users/gorke/Desktop/**/secrets/**)",
-                   "Read(//c/Users/gorke/Desktop/hiveMind/veri/**)", "Read(./veri/ajan/posta/**)",
+                   "Read(//c/Users/gorke/Desktop/Ekipler/hiveMind/veri/**)", "Read(./veri/ajan/posta/**)",
                    "Read(./notlar/ajanlar/posta-*)", "Read(./veri/posta/**)"]
 DIGER_YASAKLAR = ["Write", "Edit", "Bash", "PowerShell", "WebSearch", "WebFetch", "Agent", "Task", "NotebookEdit"]
 ISTEK_SINIR = 300

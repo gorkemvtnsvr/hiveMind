@@ -164,7 +164,7 @@ class Yetkiler(SefCalistirOrtam):
 
     def test_okuma_yasaklari_her_ekipte_gider(self):
         beklenen = ["Read(~/.claude/**)", "Read(//c/Users/gorke/Desktop/**/.env*)",
-                    "Read(//c/Users/gorke/Desktop/**/secrets/**)", "Read(//c/Users/gorke/Desktop/hiveMind/veri/**)",
+                    "Read(//c/Users/gorke/Desktop/**/secrets/**)", "Read(//c/Users/gorke/Desktop/Ekipler/hiveMind/veri/**)",
                     "Read(./veri/ajan/posta/**)", "Read(./notlar/ajanlar/posta-*)", "Read(./veri/posta/**)"]
         self.assertEqual(dg.OKUMA_YASAKLARI, beklenen)
         for ekip in ("orumcek", "demir"):

@@ -13,39 +13,31 @@ kayıt bellekte, diske yazılmaz). Mikrofon yalnız düğmeyle açılır; uyand�
 Sesli cevap arayüzde, WebView2'nin speechSynthesis'i ile (Windows'un yerel sesi; ek paket yok).
 
 Köprü JS'e şunları açar: kapı, pano (0 token), mesaj gönder, şef önerisini onayla/vazgeç, oturumu sıfırla, ses kaydı.
-Dosya yolu ya da komut dışarıdan alınmaz. Uzun çağrılar (hive.mesaj, hive.onayla) iş parçacığında koşar;
-arayüz akis() ile yoklar. Ağa açık port yok: pencere yerel dosyayı açar.
+Sohbet, öneri ve pano hive_kopru.py'dedir: Ajan Ofisi (agentWork/ofis/ofis.py) aynı modülü ve aynı arayuz/'u kullanır
+(Görkem 2026-10-20: Ajan Ofisi'nin ana paneli Hive Mind). Dosya yolu ya da komut dışarıdan alınmaz. Uzun çağrılar
+(hive.mesaj, hive.onayla) iş parçacığında koşar; arayüz akis() ile yoklar. Ağa açık port yok: pywebview yerel dosyayı
+yalnız 127.0.0.1'den sunar.
 """
 from __future__ import annotations
 
 import importlib.util
 import json
 import os
-import subprocess
 import sys
-import threading
 import time
 import types
-from datetime import datetime
 from pathlib import Path
 
 import webview
 
 PANEL = Path(__file__).resolve().parent
-KOK = PANEL.parent
-sys.path.insert(0, str(KOK / "betikler"))
+sys.path.insert(0, str(PANEL))
 
-import hive  # noqa: E402  (çekirdek; dokunulmaz)
-import pano_topla  # noqa: E402
-from araclar_mcp import BEKLEYEN  # noqa: E402
-from ortak import AGENTWORK, VERI, olay_yaz, temizle  # noqa: E402
+# sohbet, öneri kartı, pano: Ajan Ofisi ile ORTAK çekirdek
+from hive_kopru import AGENTWORK, VERI, HiveSohbeti, calisiyor_mu, olay_yaz, pano_ozeti  # noqa: E402,F401
 
 KAPI_DOSYASI = VERI / "panel_kapi.json"                              # yalnız yanlış sayacı ve kilit
 OFIS_KAPISI = AGENTWORK / "veri" / "ofis" / "panel_kapi.json"         # Ajan Ofisi paneli (salt okunur)
-CALISMA_OLAYLARI = {"basladi", "panel_dusunuyor", "toplanti_basladi", "toplantida"}
-CALISMA_TAZELIK = 60 * 60     # "basladi" bu kadar eskiyse çalışıyor sayılmaz (Ajan Ofisi'ndeki SESSIZ_SINIR)
-GECMIS_SINIRI = 200           # bellekte tutulan sohbet mesajı
-EN_UZUN_MESAJ = hive.MESAJ_SINIR
 
 
 # --- Ajan Ofisi modülleri: aynı parola doğrulaması ve aynı yerel Whisper -------------------------------------
@@ -140,69 +132,16 @@ class Kapi:
         return {**self.durum(), "sonuc": sonuc}
 
 
-# --- pano (0 token) ----------------------------------------------------------------------------------------
-class _GizliSurec:
-    """pano_topla'nın git çağrısı pythonw altında her yenilemede konsol penceresi açmasın (modül değişmeden)."""
-
-    def __getattr__(self, ad):
-        return getattr(subprocess, ad)
-
-    @staticmethod
-    def run(*a, **k):
-        k.setdefault("creationflags", getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return subprocess.run(*a, **k)
-
-
-pano_topla.subprocess = _GizliSurec()
-
-
-def calisiyor_mu(son: dict | None, simdi: datetime | None = None) -> bool:
-    """Son olay bir iş başlangıcıysa ve tazeyse ekip şu an çalışıyor sayılır."""
-    if not son or son.get("olay") not in CALISMA_OLAYLARI or not son.get("zaman"):
-        return False
-    try:
-        an = datetime.fromisoformat(son["zaman"])
-    except ValueError:
-        return False
-    return 0 <= ((simdi or datetime.now()) - an).total_seconds() < CALISMA_TAZELIK
-
-
-def pano_ozeti() -> dict:
-    """Arayüzün ihtiyaç duyduğu alanlar; pano_kur zaten şemayla süzüyor (serbest metin yok)."""
-    ekipler = []
-    for e in pano_topla.pano_kur()["ekipler"]:
-        son = e["olaylar"]["son_olay"]
-        if calisiyor_mu(son):
-            durum = "calisiyor"
-        elif "hic_olay_yok" in e["uyarilar"]:
-            durum = "olay_yok"
-        elif "sessiz" in e["uyarilar"]:
-            durum = "sessiz"
-        else:
-            durum = "bosta"
-        ekipler.append({"anahtar": e["anahtar"], "ad": e["ad"], "bugun_olay": e["olaylar"]["bugun_olay"],
-                        "son_olay": son, "durum": durum})
-    return {"ekipler": ekipler, "zaman": datetime.now().strftime("%H:%M:%S")}
-
-
 # --- köprü -------------------------------------------------------------------------------------------------
 class Kopru:
-    """JavaScript'in çağırabildiği tek nesne (pywebview js_api). Alt çizgili alanlar JS'e açılmaz."""
+    """JavaScript'in çağırabildiği tek nesne (pywebview js_api). Alt çizgili alanlar JS'e açılmaz.
+    Sohbet, öneri ve pano hive_kopru.HiveSohbeti'nde (Ajan Ofisi de aynısını kullanır); burada kapı ve ses."""
 
     def __init__(self) -> None:
         self._kapi = Kapi()
         self._ses = Ses()
         self._ses.olay = lambda _ajan, olay, *a, **k: olay_yaz("hive", olay)   # "dinliyor" Hive günlüğüne
-        self._kilit = threading.Lock()
-        self._mesajlar: list[dict] = []
-        self._is: str | None = None          # "mesaj" | "onay" | None
-        self._is_basladi = 0.0
-        self._oneri: dict | None = None
-        self._ekip_adlari: dict[str, str] = {}
-        try:
-            self._oneri = hive.bekleyen_oneri()   # önceki oturumdan kalan öneri kartı
-        except Exception:  # noqa: BLE001 — bozuk kayıt paneli açmayı engellemesin
-            self._oneri = None
+        self._sohbet = HiveSohbeti(self._kapali)
 
     # kapı
     def kapi_durum(self) -> dict:
@@ -231,126 +170,24 @@ class Kopru:
     def ses_iptal(self) -> dict:
         return self._kapali() or self._ses.iptal()
 
-    # pano
+    # pano ve sohbet: ortak çekirdek
     def pano(self) -> dict:
-        if self._kapali():
-            return self._kapali()
-        try:
-            ozet = pano_ozeti()
-        except Exception as hata:  # noqa: BLE001
-            return {"hata": f"Pano okunamadı ({type(hata).__name__})."}
-        self._ekip_adlari = {e["anahtar"]: e["ad"] for e in ozet["ekipler"]}
-        return ozet
-
-    # sohbet
-    def _ekle(self, kim: str, metin: str, kademe: str = "", ekip: str = "") -> None:
-        etiket = {"kod": "kod", "opus": "Hive Mind", "hata": "hata"}.get(kademe, "")
-        if kademe == "sef":
-            etiket = f"{self._ekip_adlari.get(ekip, ekip)} şefi"
-        with self._kilit:
-            self._mesajlar.append({"kim": kim, "metin": metin, "kademe": kademe, "etiket": etiket,
-                                   "zaman": datetime.now().strftime("%H:%M")})
-            del self._mesajlar[:-GECMIS_SINIRI]
-
-    def _baslat(self, tur: str, is_, once=None) -> dict:
-        """Tek iş kuralı: hive.mesaj ve hive.onayla aynı oturum/öneri dosyalarını paylaşır, aynı anda koşmaz.
-        `once` (Görkem'in mesajı) iş başlamadan akışa düşer: arayüz modeli beklemeden günceller."""
-        with self._kilit:
-            if self._is:
-                return {"hata": "Hive Mind şu an başka bir işte."}
-            self._is, self._is_basladi = tur, time.time()
-        if once:
-            once()
-        threading.Thread(target=is_, daemon=True).start()
-        return {"tamam": True}
-
-    def _bitir(self) -> None:
-        with self._kilit:
-            self._is = None
+        return self._sohbet.pano()
 
     def gonder(self, metin: str) -> dict:
-        if self._kapali():
-            return self._kapali()
-        metin = temizle(metin, EN_UZUN_MESAJ).strip()
-        if not metin:
-            return {"hata": "Boş mesaj."}
-
-        def once():
-            self._ekle("gorkem", metin)
-            with self._kilit:
-                self._oneri = None   # hive.mesaj önceki öneriyi siler: kart da kalkar
-
-        def calis():
-            try:
-                sonuc = hive.mesaj(metin)
-                self._ekle("hive", str(sonuc.get("cevap") or ""), str(sonuc.get("kademe") or ""))
-                with self._kilit:
-                    self._oneri = sonuc.get("sef_onerisi") or None
-            except Exception as hata:  # noqa: BLE001 — iş parçacığı sessizce ölmesin
-                self._ekle("hive", f"Hata: {type(hata).__name__}", "hata")
-            finally:
-                self._bitir()
-
-        return self._baslat("mesaj", calis, once)
+        return self._sohbet.gonder(metin)
 
     def onayla(self) -> dict:
-        if self._kapali():
-            return self._kapali()
-        with self._kilit:
-            oneri = self._oneri
-        if not oneri:
-            return {"hata": "Bekleyen öneri yok."}
-
-        def once():
-            self._ekle("gorkem", f"Onaylandı: {self._ekip_adlari.get(oneri['ekip'], oneri['ekip'])} şefine sor.")
-
-        def calis():
-            try:
-                sonuc = hive.onayla()
-                self._ekle("hive", str(sonuc.get("cevap") or ""), str(sonuc.get("kademe") or ""), oneri["ekip"])
-            except Exception as hata:  # noqa: BLE001
-                self._ekle("hive", f"Hata: {type(hata).__name__}", "hata")
-            finally:
-                with self._kilit:
-                    self._oneri = None
-                self._bitir()
-
-        return self._baslat("onay", calis, once)
+        return self._sohbet.onayla()
 
     def vazgec(self) -> dict:
-        if self._kapali():
-            return self._kapali()
-        with self._kilit:
-            if self._is == "onay":
-                return {"hata": "Şef zaten çalışıyor."}
-            self._oneri = None
-        BEKLEYEN.unlink(missing_ok=True)
-        self._ekle("gorkem", "Şef önerisinden vazgeçildi.")
-        return {"tamam": True}
+        return self._sohbet.vazgec()
 
     def yeni(self) -> dict:
-        """hive.py --yeni ile aynı: oturum sıfırlanır; ekrandaki akış da temizlenir."""
-        if self._kapali():
-            return self._kapali()
-        with self._kilit:
-            if self._is:
-                return {"hata": "Hive Mind çalışırken oturum sıfırlanamaz."}
-            hive.OTURUM.unlink(missing_ok=True)
-            self._mesajlar.clear()
-        return {"tamam": True}
+        return self._sohbet.yeni()
 
     def akis(self, ofset: int = 0) -> dict:
-        if self._kapali():
-            return self._kapali()
-        with self._kilit:
-            try:
-                ofset = max(0, min(int(ofset or 0), len(self._mesajlar)))
-            except (TypeError, ValueError):
-                ofset = 0
-            oneri = self._oneri
-            return {"mesajlar": self._mesajlar[ofset:], "toplam": len(self._mesajlar), "is": self._is,
-                    "sure": int(time.time() - self._is_basladi) if self._is else 0,
-                    "oneri": {**oneri, "ekip_ad": self._ekip_adlari.get(oneri["ekip"], oneri["ekip"])} if oneri else None}
+        return self._sohbet.akis(ofset)
 
 
 def _windows_kimligi() -> None:

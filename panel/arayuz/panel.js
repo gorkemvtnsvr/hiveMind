@@ -4,6 +4,16 @@
 
 const PARAM = new URLSearchParams(location.search);
 const DEMO = PARAM.get("demo") === "1";
+// Gömülü kip: Ajan Ofisi'nin ana paneli (iframe). Köprü çağrıları ve gezinme üst pencereye postMessage ile gider;
+// aynı dosyalar bağımsız Hive Mind penceresinde (panel.py) de çalışır (TEK KAYNAK).
+const GOMULU = PARAM.get("gomulu") === "1" && window.parent !== window;
+if (GOMULU) document.body.classList.add("gomulu");
+const GOMULU_CAGRILAR = ["kapi_durum", "kapi_ac", "pano", "gonder", "onayla", "vazgec", "yeni", "akis",
+  "ses_durum", "ses_basla", "ses_bitir", "ses_iptal"];
+const GOMULU_ZAMAN_ASIMI = 130000;   // ms: ses_bitir birkaç saniye sürer; köprü düşerse arayüz takılı kalmasın
+const bekleyenCagrilar = new Map();
+let cagriNo = 0;
+let sahneler = new Set();            // Ajan Ofisi'nde sahnesi olan ekipler (üst pencere bildirir)
 const HAREKET_AZ = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const PANO_ARALIK = 30000;        // ms: pano 30 sn'de bir (0 token)
 const DALGA_SURESI = 1800;        // ms: cevap gelince çekirdekte yayılan dalga
@@ -47,6 +57,7 @@ const saatSimdi = () => new Date().toTimeString().slice(0, 5);
 let api = null;
 function kopruBekle() {
   if (DEMO && !window.pywebview) return Promise.resolve(demoKopru());
+  if (GOMULU) return Promise.resolve(gomuluKopru());
   return new Promise(coz => {
     const dene = () => {   // pywebview api nesnesini önce boş kurar, işlevleri sonra ekler
       const a = window.pywebview && window.pywebview.api;
@@ -314,6 +325,13 @@ function kartCiz(e) {
     const bilgi = el("div", "ekip-bilgi");
     bilgi.append(el("h3"), el("p", "durum"), el("p", "sayi"), el("p", "son"));
     kok.append(sahne, bilgi);
+    if (GOMULU) {   // Ajan Ofisi: kart o ekibin ofis sahnesini açar
+      kok.dataset.anahtar = e.anahtar;
+      kok.addEventListener("click", () => sahneAc(e.anahtar));
+      kok.addEventListener("keydown", o => {
+        if ((o.key === "Enter" || o.key === " ") && !o.repeat) { o.preventDefault(); sahneAc(e.anahtar); }
+      });
+    }
     $("ekipler").append(kok);
     k = kartlar[e.anahtar] = { kok, sahne, ajan: undefined, calisiyor: null, zamanlayici: null };
   }
@@ -333,7 +351,9 @@ function kartCiz(e) {
     const olay = son.olay && son.olay !== "?" ? OLAY_ADI[son.olay] || String(son.olay).replace(/[_-]/g, " ") : "";
     sonP.textContent = `${saat} · ${ajan ? ajanAdi(e.anahtar, ajan) : "bilinmeyen ajan"}${olay ? " " + olay : ""}`;
   } else sonP.textContent = "henüz olay yok";
-  k.kok.setAttribute("aria-label", `${e.ad}: ${DURUM_ADI[e.durum]}, bugün ${e.bugun_olay} olay`);
+  k.kok.setAttribute("aria-label", `${e.ad}: ${DURUM_ADI[e.durum]}, bugün ${e.bugun_olay} olay`
+    + (GOMULU && sahneler.has(e.anahtar) ? ". Ofis sahnesini aç." : ""));
+  if (GOMULU) kartGezinmesi(k.kok, e.anahtar);
 
   // sahne: yalnız son olayın ajanı; çalışıyorsa kareler döner
   if (k.ajan === ajan && k.calisiyor === calisiyor) return;
@@ -701,6 +721,7 @@ function kapiGoster(d) {
   if (!kapali) $("parola").focus();
 }
 function kapiAcildi() {
+  if (!kilitli) return;   // gömülü kipte kapı Ajan Ofisi'nden de açılabilir: ikinci kez kurulmaz
   $("kapi").hidden = true;
   $("uygulama").removeAttribute("aria-hidden");
   kilitli = false;
@@ -729,13 +750,76 @@ $("kapiForm").addEventListener("submit", async e => {
   spriteYukle();
   api = await kopruBekle();
   if (!HAREKET_AZ) requestAnimationFrame(dongu); else ciz(performance.now());
+  if (GOMULU) gomuluKur();
   const d = await cagir("kapi_durum");
   if (d.acik) kapiAcildi(); else kapiGoster(d);
   if (DEMO) demoSahne();
 })();
 
+// ---------------------------------------------------------------- gömülü kip (Ajan Ofisi ana paneli)
+// Üst pencere (ofis.js) yalnız adı listesinde olan çağrıları hive_<ad> köprüsüne aktarır; cevap numarayla eşleşir.
+// Mesaj yalnız üst pencereden kabul edilir. Kapı Ajan Ofisi'nin kapısıdır (Şef paneliyle aynı oturum).
+
+// Üst pencerenin kökeni: Ajan Ofisi onu iframe adresinde verir (?ust=), yoksa referrer'dan. Mesaj yalnız oraya gider
+// ve yalnız oradan (aynı pencere + aynı köken) kabul edilir. file:// demosunda köken opaktır ("file://" ya da "null"):
+// yalnız demoda "*" ve yalnız pencere denetimi (demoda köprü ve gerçek veri yok).
+const UST_KOKEN = (() => {
+  for (const aday of [PARAM.get("ust"), document.referrer]) {
+    try { if (aday) return new URL(aday).origin; } catch (_) { /* sıradaki aday */ }
+  }
+  return null;
+})();
+const UST_HTTP = typeof UST_KOKEN === "string" && /^https?:\/\//.test(UST_KOKEN);
+function ustePostala(veri) {
+  const hedef = UST_HTTP ? UST_KOKEN : DEMO ? "*" : null;
+  if (hedef) window.parent.postMessage(veri, hedef);
+}
+function gomuluKopru() {
+  const a = {};
+  for (const ad of GOMULU_CAGRILAR) {
+    a[ad] = (...arg) => new Promise(coz => {
+      const no = ++cagriNo;
+      const zaman = setTimeout(() => { bekleyenCagrilar.delete(no); coz({ hata: "Köprü cevap vermedi." }); }, GOMULU_ZAMAN_ASIMI);
+      bekleyenCagrilar.set(no, s => { clearTimeout(zaman); coz(s); });
+      ustePostala({ tur: "cagri", no, ad, arg });
+    });
+  }
+  return a;
+}
+function sahneAc(anahtar) { if (sahneler.has(anahtar)) ustePostala({ tur: "sahne_ac", ekip: anahtar }); }
+function kartGezinmesi(kok, anahtar) {
+  const var_ = sahneler.has(anahtar);
+  kok.classList.toggle("gidilir", var_);
+  if (var_) { kok.tabIndex = 0; kok.setAttribute("role", "button"); kok.title = "Ofis sahnesini aç"; }
+  else { kok.removeAttribute("tabindex"); kok.removeAttribute("role"); kok.removeAttribute("title"); }
+}
+function gomuluKur() {
+  $("ofisDugme").hidden = false;
+  $("ofisDugme").addEventListener("click", () => ustePostala({ tur: "ofise_don" }));
+  document.querySelector(".kapi-alt").textContent = "Ajan Ofisi parolası · Şef paneliyle ortak, bir kez sorulur";
+  window.addEventListener("message", async e => {
+    if (e.source !== window.parent || (UST_HTTP ? e.origin !== UST_KOKEN : !DEMO)) return;
+    if (!e.data || typeof e.data !== "object") return;
+    const m = e.data;
+    if (m.tur === "cevap") {
+      const coz = bekleyenCagrilar.get(m.no);
+      if (coz) { bekleyenCagrilar.delete(m.no); coz(m.sonuc && typeof m.sonuc === "object" ? m.sonuc : {}); }
+    } else if (m.tur === "sahneler" && Array.isArray(m.liste)) {
+      sahneler = new Set(m.liste.map(String));
+      for (const [anahtar, k] of Object.entries(kartlar)) kartGezinmesi(k.kok, anahtar);
+    } else if (m.tur === "gorunur") {
+      // kapı bu arada Şef panelinden açılmış olabilir
+      if (kilitli) { const d = await cagir("kapi_durum"); if (d.acik) kapiAcildi(); else kapiGoster(d); }
+      else { panoYenile(); metin.focus(); }
+    } else if (m.tur === "gizlendi") {
+      kayitIptal(); sus();   // ofise geçince mikrofon açık ve ses konuşur kalmasın
+    }
+  });
+  ustePostala({ tur: "hazir" });
+}
+
 // ---------------------------------------------------------------- demo (tarayıcıda köprüsüz; ?demo=1&an=...)
-// an: bosta (varsayılan) | dusunuyor | onay | konusuyor | mik | kapi. Gerçek veri yok.
+// an: bosta (varsayılan) | dusunuyor | onay | konusuyor | mik | kapi | sahne (gömülü). Gerçek veri yok.
 function demoKopru() {
   const an = PARAM.get("an") || "bosta";
   const simdi = new Date(), iso = d => `${bugunISO()}T${d}`;
@@ -782,6 +866,7 @@ function demoKopru() {
 function demoSahne() {
   const an = PARAM.get("an") || "bosta";
   if (an === "mik") setTimeout(() => kayitBasla(), 300);
+  if (an === "sahne" && GOMULU) setTimeout(() => sahneAc("demir"), 1500);   // Ajan Ofisi demosu: kart tıklanmış gibi
   if (an === "konusuyor") {   // başsız tarayıcıda ses yok: kelime sınırları taklit edilir
     konusma.suruyor = true; fazGuncelle();
     setInterval(() => { nabiz = 1; }, 260);

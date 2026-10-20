@@ -125,6 +125,18 @@ h2 {
 .ekip[data-durum="olay_yok"] .nokta { background: transparent; border: 1px solid var(--gri); }
 @keyframes nabiz { to { box-shadow: 0 0 0 9px rgba(255, 181, 71, 0); } }
 
+/* gömülü kip (Ajan Ofisi ana paneli): kart o ekibin ofis sahnesini açar */
+.ekip.gidilir { cursor: pointer; transition: border-color .15s, transform .15s; }
+.ekip.gidilir:hover, .ekip.gidilir:focus-visible { border-color: var(--vurgu); transform: translateX(3px); }
+.ekip.gidilir::after {   /* sağ altta küçük "ofise git" oku */
+  content: "\2192"; position: absolute; right: 12px; bottom: 9px; font: 14px/1 var(--es); color: var(--cok-soluk);
+  transition: color .15s;
+}
+.ekip.gidilir:hover::after, .ekip.gidilir:focus-visible::after { color: var(--vurgu); }
+.ekip.gidilir .ekip-bilgi { min-width: 0; padding-right: 12px; }   /* son olay satırı oka binmesin */
+.ofis-dugme { border-color: rgba(255, 181, 71, .45); color: var(--bal); }
+.ofis-dugme[hidden] { display: none; }
+
 /* ---------------------------------------------------------------- çekirdek */
 .cekirdek { position: relative; flex: 0 0 42%; min-height: 220px; }
 .cekirdek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -247,6 +259,8 @@ body[data-faz="konusuyor"] .faz { color: var(--bal-acik); }
   }
   .ust { padding: 12px 0; }
   .marka-alt, .pano-saat, #sesDugmeYazi { display: none; }
+  .ust { flex-wrap: wrap; row-gap: 8px; }
+  .ust-sag { gap: 8px; flex-wrap: wrap; }
   .marka h1 { font-size: 17px; letter-spacing: .24em; }
   .kolon { overflow: visible; padding-top: 0; }
   .cekirdek { flex: none; height: 240px; }

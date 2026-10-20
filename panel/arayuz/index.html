@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hive Mind</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div class="uygulama" id="uygulama" aria-hidden="true">
+  <header class="ust">
+    <div class="marka">
+      <svg class="marka-iz" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 2 28 9v14l-12 7L4 23V9z" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M16 11l5 3v6l-5 3-5-3v-6z" fill="currentColor"/>
+      </svg>
+      <h1>HIVE&nbsp;MIND</h1>
+      <span class="marka-alt">Ekiplerin üstünde tek muhatap</span>
+    </div>
+    <div class="ust-sag">
+      <span class="pano-saat" id="panoSaat" title="Pano 30 saniyede bir kodla yenilenir (0 token)">Pano bekleniyor</span>
+      <span class="ses-ipucu" id="sesIpucu" role="status"></span>
+      <button class="dugme hayalet ses-dugme" id="sesDugme" type="button" aria-pressed="true"
+              title="Hive Mind'ın cevaplarını Windows'un yerleşik sesiyle oku">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="dalga" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+        <span id="sesDugmeYazi">Sesli cevap açık</span>
+      </button>
+      <button class="dugme hayalet" id="yeniDugme" type="button" title="Oturumu sıfırla (hive.py --yeni)">/yeni</button>
+    </div>
+  </header>
+
+  <aside class="kolon sol" aria-labelledby="ekiplerBaslik">
+    <h2 id="ekiplerBaslik">Ekipler</h2>
+    <div class="ekipler" id="ekipler"></div>
+  </aside>
+
+  <main class="orta">
+    <section class="cekirdek" aria-label="Hive Mind durumu">
+      <canvas id="cekirdek" aria-hidden="true"></canvas>
+      <p class="faz" id="faz" role="status" aria-live="polite"><span id="fazAd">Dinliyor</span><span id="fazSure"></span></p>
+    </section>
+
+    <section class="sohbet" aria-label="Sohbet">
+      <ol class="akis" id="akis" aria-live="polite"></ol>
+      <form class="giris" id="giris" autocomplete="off">
+        <button class="mikrofon" id="mikrofon" type="button" aria-disabled="true" data-durum="yukleniyor"
+                data-ipucu="Ses modeli yükleniyor" aria-label="Mikrofon: ses modeli yükleniyor">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
+        <label class="gizli" for="metin">Hive Mind'a yaz</label>
+        <textarea id="metin" rows="1" maxlength="4000" placeholder="Hive Mind'a yaz. Enter gönderir, Shift+Enter yeni satır."></textarea>
+        <button class="dugme bal" id="gonder" type="submit">Gönder</button>
+      </form>
+    </section>
+  </main>
+
+  <aside class="kolon sag" aria-labelledby="onayBaslik">
+    <h2 id="onayBaslik">Onay bekleyenler</h2>
+    <div id="oneriler"></div>
+  </aside>
+</div>
+
+<div class="kapi" id="kapi" role="dialog" aria-modal="true" aria-labelledby="kapiBaslik">
+  <form class="kapi-kutu" id="kapiForm" autocomplete="off">
+    <svg class="kapi-iz" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 2 28 9v14l-12 7L4 23V9z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M16 11l5 3v6l-5 3-5-3v-6z" fill="currentColor"/>
+    </svg>
+    <h2 id="kapiBaslik">HIVE MIND</h2>
+    <p class="kapi-alt">Ajan Ofisi Şef paneliyle aynı parola</p>
+    <label class="gizli" for="parola">Parola</label>
+    <input id="parola" type="password" placeholder="Parola" maxlength="200">
+    <button class="dugme bal" id="kapiDugme" type="submit">Aç</button>
+    <p class="kapi-mesaj" id="kapiMesaj" role="alert"></p>
+  </form>
+</div>
+
+<script src="sprite/liste.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

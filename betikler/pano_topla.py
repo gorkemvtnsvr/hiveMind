@@ -25,7 +25,7 @@ KAYIT = KOK.parent / "agentWork" / "ayarlar" / "atolyeler.json"
 CIKTI = KOK / "veri" / "durum_panosu.json"
 
 ANAHTAR_DESENI = re.compile(r"^[a-z]{2,20}$")
-KISA_AD = re.compile(r"^[a-z0-9çğıöşü\-]{1,40}$")   # ajan ve olay adları; uymayan "?" olur
+KISA_AD = re.compile(r"^[a-z0-9çğıöşü_\-]{1,40}$")   # ajan ve olay adları; uymayan "?" olur
 TARIH_DESENI = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}([+-]\d{2}:\d{2}|Z)?)?")
 SESSIZ_GUN = 2   # bu kadar gün olay yoksa uyarı
 

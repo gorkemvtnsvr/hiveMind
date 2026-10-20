@@ -1,0 +1,2 @@
+// Kopyalanan sprite kareleri (kaynak: agentWork/ofis/arayuz/sprite; Demir: zırh sahibine göre). file:// altında fetch olmadığından JS.
+window.SPRITE_LISTE = {"orumcek": {"arastirma-izci": 6, "arayuz-tasarimcisi": 6, "kalite-kontrolcu": 6, "ogretmen": 6, "posta-analist": 6, "posta-eleyici": 6, "sef": 6, "sosyal-izci": 6, "tasarruf-denetcisi": 6, "temizlikci": 6, "test-muhendisi": 6}, "demir": {"sef": 6, "proje-izci": 6, "arastirmaci": 6, "mekanik-donanim": 6, "yazilim-yz": 5, "seytanin-avukati": 6, "proje-mimari": 3, "elektronik": 6}};

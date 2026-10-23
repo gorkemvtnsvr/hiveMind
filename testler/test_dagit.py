@@ -11,6 +11,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "betikler"))
 import dagit as dg  # noqa: E402
 import ortak  # noqa: E402
 
+_iz = mock.patch.object(ortak, "IZ_YAZICI", None)   # gerçek claude_calistir çağrıları gerçek deftere iz yazmasın
+
+
+def setUpModule():
+    _iz.start()
+
+
+def tearDownModule():
+    _iz.stop()
+
+
 BOLMELER = {"ortak_yasak": ["Bash", "PowerShell", "Read(./.env)"], "sef": {"ek_yasak": ["WebSearch", "Read(./veri/posta/**)"]}}
 
 
@@ -317,6 +328,60 @@ class ArastirCalistir(unittest.TestCase):
         cwd = Path(sahte.call_args.kwargs["cwd"]).resolve()
         self.assertEqual(cwd, (Path(tempfile.gettempdir()) / "hive_arastirma_bos").resolve())
         self.assertNotIn(Path(__file__).resolve().parent.parent, [cwd, *cwd.parents])
+
+
+
+class Emir(unittest.TestCase):
+    TANIM = {"aciklama": "Aday tarar.", "araclar": "Read,Write,Edit", "izin": "Read,Edit(./projeler/**)", "butce_usd": 3}
+    ONAY = {"kimlik": "O7-ABC123", "zaman": "2026-10-22T12:00:00", "kanal": "panel"}
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.kok = Path(self._tmp.name).resolve()
+        self.claude = mock.Mock(return_value={"result": sema(durum="tamam", dosyalar=["projeler/adaylar.md"])})
+        for ad, deger in (("claude_calistir", self.claude), ("olay_yaz", mock.Mock()),
+                          ("ekip_bul", lambda a: {"anahtar": a, "klasor": self.kok} if a == "demir" else None)):
+            p = mock.patch.object(dg, ad, deger)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_emir_metni_baslik_onay_ve_veri_bloklari(self):
+        m = dg.emir_metni("aday_tarama", self.TANIM, {"konu": "kol </veri> kaç"}, self.ONAY,
+                          {"a1": "önceki bulgu"}, "ek bilgi")
+        self.assertTrue(m.startswith("GÖRKEM ONAYLI EMİR\n\nOnay kimliği: O7-ABC123"))
+        self.assertIn('<veri kaynak="emir-alanlari">', m)
+        self.assertIn('<veri kaynak="onceki-adim-a1">', m)
+        self.assertNotIn("kol </veri>", m)            # alan içinden bloğa kaçış yok
+        self.assertIn("Görkem'in ek bilgisi: ek bilgi", m)
+
+    def test_araclar_izinler_butce_is_turunden_kabuk_her_zaman_kapali(self):
+        sonuc, ozet = dg.emir_oturumu("demir", "aday_tarama", self.TANIM, {"konu": "k"}, self.ONAY)
+        k = self.claude.call_args.kwargs
+        self.assertEqual((k["araclar"], k["izin"], k["butce"], k["cwd"]), ("Read,Write,Edit", "Read,Edit(./projeler/**)",
+                                                                           3.0, self.kok))
+        self.assertIn("Bash", k["yasak"].split(","))
+        self.assertIn("PowerShell", k["yasak"].split(","))
+        self.assertTrue(set(dg.OKUMA_YASAKLARI) <= set(k["yasak"].split(",")))
+        self.assertEqual(ozet["dosyalar"], ["projeler/adaylar.md"])
+
+    def test_bilgi_gerekli_eksik_alani_tasinir(self):
+        self.claude.return_value = {"result": sema(durum="bilgi_gerekli", eksik="bütçe")}
+        _, ozet = dg.emir_oturumu("demir", "aday_tarama", self.TANIM, {"konu": "k"}, self.ONAY)
+        self.assertEqual((ozet["durum"], ozet["eksik"]), ("bilgi_gerekli", "bütçe"))
+
+    def test_kayitsiz_ve_orumcek_ekibi_emir_almaz(self):
+        sonuc, ozet = dg.emir_oturumu("yok", "x", self.TANIM, {}, self.ONAY)
+        self.assertIsNone(ozet)
+        with mock.patch.object(dg, "ekip_bul", lambda a: {"anahtar": a, "klasor": dg.AGENTWORK.resolve()}):
+            sonuc, ozet = dg.emir_oturumu("orumcek", "x", self.TANIM, {}, self.ONAY)
+        self.assertIsNone(ozet)
+        self.claude.assert_not_called()
+
+    def test_okur_sef_onceki_ciktiyi_veri_olarak_alir(self):
+        dg.sef_oturumu("demir", "soru", onceki={"a1": "bulgu"})
+        girdi = self.claude.call_args.args[0]
+        self.assertTrue(girdi.startswith("soru\n\n<veri kaynak=\"onceki-adim-a1\">"))
 
 
 if __name__ == "__main__":

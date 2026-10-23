@@ -1,0 +1,81 @@
+{
+ "_aciklama": "Hive Mind'ın ekiplere verebileceği emirler (EasyTool kalıbı: tek cümle, alanlar, örnek, yetki). Yalnız Görkem değiştirir. yetki: okur = salt okuma (\"hep evet\" politikası verilebilir), eylem = dosya yazar ya da betik çalıştırır (her seferinde Görkem onayı). calistirici: sef_okur | sef_yazar | betik | web. Betiğin komutu bu dosyada değil, betikler/yurut.py'deki sabit listededir. acik=false iş türü önerilemez. butce_usd: tek çalıştırmanın üst sınırı (--max-budget-usd).",
+ "ekipler": {
+  "orumcek": {
+   "ad": "Spiderverse",
+   "kart": "Mail, takvim, sabah brifingi, AI/robotik/uzay araştırması. Rutinleri kodla çalışır.",
+   "isler": {
+    "soru": {"aciklama": "Şefe salt okur soru sorar (rutin çıktıları, görevler, ajan notları).", "calistirici": "sef_okur",
+             "yetki": "okur", "acik": true, "butce_usd": 2,
+             "alanlar": {"istek": {"tip": "metin", "sinir": 300, "zorunlu": true}},
+             "ornek": {"istek": "Bu hafta brifinge giren robotik haberlerinden hangileri tekrar etti?"}},
+    "rutin_turu": {"aciklama": "Sabah rutinini elle bir tur çalıştırır (çekme, ajanlar, brifing Telegram'a). Arka planda, 20-40 dk.",
+                   "calistirici": "betik", "betik": "sabah_rutini", "yetki": "eylem", "acik": true,
+                   "alanlar": {"kapsam": {"tip": "secim", "degerler": ["tam", "posta", "arastirma", "sosyal"], "zorunlu": true}},
+                   "ornek": {"kapsam": "arastirma"}},
+    "toplanti": {"aciklama": "Ekip toplantısını şimdi hazırlatır (normalde her gün 22:30).", "calistirici": "betik",
+                 "betik": "toplanti", "yetki": "eylem", "acik": true, "alanlar": {}, "ornek": {}}
+   }
+  },
+  "demir": {
+   "ad": "Stark Tower",
+   "kart": "Robotik projeler: tartışma, yöntem, karar, PROJE.md. Karar her zaman Görkem'indir.",
+   "isler": {
+    "soru": {"aciklama": "Şefe salt okur soru sorar (projeler, kararlar, tartışma kayıtları).", "calistirici": "sef_okur",
+             "yetki": "okur", "acik": true, "butce_usd": 2,
+             "alanlar": {"istek": {"tip": "metin", "sinir": 300, "zorunlu": true}},
+             "ornek": {"istek": "Robot kol projesinde motor seçimi hangi gerekçeyle yapıldı?"}},
+    "aday_tarama": {"aciklama": "girdiler/ ve web'den aday robotik projeleri tarar, projeler/adaylar.md'ye yazar.",
+                    "calistirici": "sef_yazar", "yetki": "eylem", "acik": true, "butce_usd": 3,
+                    "araclar": "Read,Glob,Grep,Write,Edit,WebSearch,WebFetch,Agent",
+                    "izin": "Read,Glob,Grep,WebSearch,WebFetch,Agent,Edit(./projeler/**)",
+                    "alanlar": {"konu": {"tip": "metin", "sinir": 300, "zorunlu": true},
+                                "kaynak": {"tip": "metin", "sinir": 500, "zorunlu": false}},
+                    "ornek": {"konu": "Düşük bütçeli 6 eksenli masaüstü kol projeleri", "kaynak": ""}},
+    "tek_uzman": {"aciklama": "Tek bir teknik soruyu tek uzmana sordurur; çıktı projeler/<proje>/tartisma/ altına.",
+                  "calistirici": "sef_yazar", "yetki": "eylem", "acik": true, "butce_usd": 3,
+                  "araclar": "Read,Glob,Grep,Write,Edit,WebSearch,WebFetch,Agent",
+                  "izin": "Read,Glob,Grep,WebSearch,WebFetch,Agent,Edit(./projeler/**)",
+                  "alanlar": {"proje_adi": {"tip": "metin", "sinir": 40, "zorunlu": true, "desen": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+                              "uzman": {"tip": "secim", "zorunlu": true, "degerler": ["arastirmaci", "proje-izci", "mekanik-donanim",
+                                        "elektronik", "yazilim-yz", "seytanin-avukati", "proje-mimari"]},
+                              "soru": {"tip": "metin", "sinir": 300, "zorunlu": true},
+                              "basari_olcutu": {"tip": "metin", "sinir": 200, "zorunlu": false}},
+                  "ornek": {"proje_adi": "robot-kol", "uzman": "elektronik", "soru": "6 servo için güç dağıtımı nasıl olmalı?",
+                            "basari_olcutu": "Akım bütçesi ve sigorta önerisi"}},
+    "tam_masa": {"aciklama": "Yeni projede 4 turlu tam masa tartışması (pahalı). Karar yine Görkem'indir.",
+                 "calistirici": "sef_yazar", "yetki": "eylem", "acik": false, "butce_usd": 10,
+                 "araclar": "Read,Glob,Grep,Write,Edit,WebSearch,WebFetch,Agent",
+                 "izin": "Read,Glob,Grep,WebSearch,WebFetch,Agent,Edit(./projeler/**)",
+                 "alanlar": {"proje_adi": {"tip": "metin", "sinir": 40, "zorunlu": true, "desen": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+                             "soru": {"tip": "metin", "sinir": 300, "zorunlu": true},
+                             "basari_olcutu": {"tip": "metin", "sinir": 200, "zorunlu": true},
+                             "eldeki_donanim_ve_butce": {"tip": "metin", "sinir": 300, "zorunlu": false}},
+                 "ornek": {"proje_adi": "gezgin-robot", "soru": "İç mekân haritalayan gezgin robot nasıl kurulur?",
+                           "basari_olcutu": "Mimari + BOM + yol haritası", "eldeki_donanim_ve_butce": "Jetson Nano, 5000 TL"}},
+    "gun_sonu": {"aciklama": "Günün kararlarını karar tahtasına (kararlar/tahta.json) yazdırır.", "calistirici": "sef_yazar",
+                 "yetki": "eylem", "acik": false, "butce_usd": 2, "araclar": "Read,Glob,Grep,Write,Edit",
+                 "izin": "Read,Glob,Grep,Edit(./kararlar/**)", "alanlar": {}, "ornek": {}}
+   }
+  },
+  "mansion": {
+   "ad": "X Mansion",
+   "kart": "Sosyal medya içeriği. Ajanların görevleri henüz tanımlı değil; yalnız soru açık.",
+   "isler": {
+    "soru": {"aciklama": "Şefe salt okur soru sorar.", "calistirici": "sef_okur", "yetki": "okur", "acik": true, "butce_usd": 2,
+             "alanlar": {"istek": {"tip": "metin", "sinir": 300, "zorunlu": true}},
+             "ornek": {"istek": "Ekibin kurulumunda sırada ne var?"}}
+   }
+  },
+  "web": {
+   "ad": "Web araştırması",
+   "kart": "Mail ve dosya görmeyen ayrı oturumda kısa web araştırması.",
+   "isler": {
+    "arastir": {"aciklama": "Güncel bilgi için web araştırması; kaynaklı özet döner.", "calistirici": "web", "yetki": "okur",
+                "acik": true, "butce_usd": 1,
+                "alanlar": {"konu": {"tip": "metin", "sinir": 300, "zorunlu": true}},
+                "ornek": {"konu": "ROS 2 Jazzy'de MoveIt 2 kurulumu için güncel adımlar"}}
+   }
+  }
+ }
+}

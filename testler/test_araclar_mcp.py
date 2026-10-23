@@ -1,4 +1,4 @@
-"""betikler/araclar_mcp.py birim testleri. Geçici dizin; gerçek veri/ayna ve veri/bekleyen_sef.json'a dokunulmaz."""
+"""betikler/araclar_mcp.py birim testleri. Geçici dizin; gerçek veri/ayna ve görev defterine dokunulmaz."""
 import io
 import json
 import subprocess
@@ -10,6 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "betikler"))
 import araclar_mcp as am  # noqa: E402
+import defter  # noqa: E402
+from hatalar import DonguKorumasi  # noqa: E402
 
 
 class Ortam(unittest.TestCase):
@@ -19,12 +21,23 @@ class Ortam(unittest.TestCase):
         self.kok = Path(self._tmp.name).resolve()
         self.ayna = self.kok / "ayna"
         self.ayna.mkdir()
-        self.bekleyen = self.kok / "bekleyen_sef.json"
         self.bellek = self.kok / "bellek" / "notlar.md"
-        for ad, deger in (("AYNA", self.ayna), ("BEKLEYEN", self.bekleyen), ("BELLEK", self.bellek)):
-            p = mock.patch.object(am, ad, deger)
+        for nesne, ad, deger in ((am, "AYNA", self.ayna), (am, "BELLEK", self.bellek),
+                                 (am, "OLCUM_PLANI", self.kok / "olcum" / "son_plan.json"),
+                                 (am, "OLCUM_ARACLARI", self.kok / "olcum" / "son_araclar.json"),
+                                 (am, "_koruma", DonguKorumasi()), (am, "_plan_verildi", []),
+                                 (defter, "DEFTER", self.kok / "defter.db")):
+            p = mock.patch.object(nesne, ad, deger)
             p.start()
             self.addCleanup(p.stop)
+
+    def plan_sayisi(self):
+        return len(defter.son_planlar(100))
+
+    def tek_plan(self):
+        planlar = defter.son_planlar(100)
+        self.assertEqual(len(planlar), 1)
+        return planlar[0]
 
     def cagri(self, ad, args, kimlik=1):
         return am.isle({"jsonrpc": "2.0", "id": kimlik, "method": "tools/call",
@@ -46,7 +59,8 @@ class Protokol(Ortam):
     def test_tools_list(self):
         c = am.isle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         adlar = [t["name"] for t in c["result"]["tools"]]
-        self.assertEqual(adlar, ["ayna_listele", "ayna_oku", "sef_sor", "arastir", "gorev_ekle", "takvim_oner", "not_al"])
+        self.assertEqual(adlar, ["ayna_listele", "ayna_oku", "sef_sor", "arastir", "emir_ver", "gorev_durumu",
+                                 "hafiza_ara", "gorev_ekle", "takvim_oner", "not_al"])
         for t in c["result"]["tools"]:
             self.assertFalse(t["inputSchema"]["additionalProperties"])
 
@@ -153,67 +167,172 @@ class SefSor(Ortam):
             with self.subTest(k=k):
                 c = self.cagri("sef_sor", k)
                 self.assertTrue(c["result"]["isError"])
-                self.assertFalse(self.bekleyen.exists())
+                self.assertEqual(self.plan_sayisi(), 0)
 
-    def test_gecerli_istek_bekleyene_yazilir_sef_calismaz(self):
+    def test_gecerli_istek_deftere_yazilir_sef_calismaz(self):
         with mock.patch("subprocess.run") as sp, mock.patch("subprocess.Popen") as po:
-            c = self.cagri("sef_sor", {"tur": "sef", "ekip": "demir", "istek": "Kol projesi nerede?"})
+            c = self.cagri("sef_sor", {"ekip": "demir", "istek": "Kol projesi nerede?"})
             sp.assert_not_called()
             po.assert_not_called()
         self.assertFalse(c["result"]["isError"])
-        self.assertIn("şef henüz çalışmadı", c["result"]["content"][0]["text"])
-        self.assertEqual(json.loads(self.bekleyen.read_text(encoding="utf-8")),
-                         {"tur": "sef", "ekip": "demir", "istek": "Kol projesi nerede?"})
-        self.assertFalse(self.bekleyen.with_suffix(".tmp").exists())
+        self.assertIn("henüz çalışmadı", c["result"]["content"][0]["text"])
+        p = self.tek_plan()
+        self.assertIsNone(p["onay"])
+        self.assertEqual([(g["ekip"], g["is_turu"], g["durum"], g["yetki"], g["alanlar"]) for g in p["gorevler"]],
+                         [("demir", "soru", "onay_bekliyor", "okur", {"istek": "Kol projesi nerede?"})])
 
     def test_istek_temizlenir_ve_sinirlanir(self):
         self.cagri("sef_sor", {"ekip": "orumcek", "istek": " a\u200bb\x00c" + "x" * 1000})
-        k = json.loads(self.bekleyen.read_text(encoding="utf-8"))
-        self.assertTrue(k["istek"].startswith("abc"))
-        self.assertLessEqual(len(k["istek"]), am.ISTEK_SINIR)
+        istek = self.tek_plan()["gorevler"][0]["alanlar"]["istek"]
+        self.assertTrue(istek.startswith("abc"))
+        self.assertLessEqual(len(istek), am.ISTEK_SINIR)
 
-    def test_yeni_oneri_eskisini_ezer(self):
-        self.cagri("sef_sor", {"ekip": "demir", "istek": "bir"})
-        self.cagri("sef_sor", {"ekip": "mansion", "istek": "iki"})
-        self.assertEqual(json.loads(self.bekleyen.read_text(encoding="utf-8"))["ekip"], "mansion")
+    def test_mesaj_basina_tek_plan(self):
+        self.assertFalse(self.cagri("sef_sor", {"ekip": "demir", "istek": "bir"})["result"]["isError"])
+        c = self.cagri("sef_sor", {"ekip": "mansion", "istek": "iki"})
+        self.assertTrue(c["result"]["isError"])
+        self.assertIn("zaten bir plan", c["result"]["content"][0]["text"])
+        self.assertEqual(self.tek_plan()["gorevler"][0]["ekip"], "demir")
 
-    def test_reddedilen_istek_eski_oneriyi_bozmaz(self):
-        self.cagri("sef_sor", {"ekip": "demir", "istek": "bir"})
-        self.cagri("sef_sor", {"ekip": "yok", "istek": "iki"})
-        self.assertEqual(json.loads(self.bekleyen.read_text(encoding="utf-8"))["istek"], "bir")
-
+    def test_reddedilen_istek_hak_harcamaz(self):
+        self.assertTrue(self.cagri("sef_sor", {"ekip": "yok", "istek": "iki"})["result"]["isError"])
+        self.assertFalse(self.cagri("sef_sor", {"ekip": "demir", "istek": "bir"})["result"]["isError"])
+        self.assertEqual(self.tek_plan()["gorevler"][0]["alanlar"]["istek"], "bir")
 
 def tamam(stdout="", kod=0):
     return subprocess.CompletedProcess([], kod, stdout=stdout, stderr="")
 
 
 class Arastir(Ortam):
-    def test_oneri_bekleyene_yazilir_hicbir_surec_calismaz(self):
+    def test_oneri_deftere_yazilir_hicbir_surec_calismaz(self):
         with mock.patch("subprocess.run") as sp, mock.patch("subprocess.Popen") as po:
             c = self.cagri("arastir", {"konu": "Yeni insansı robotlar"})
             sp.assert_not_called()
             po.assert_not_called()
         self.assertFalse(c["result"]["isError"])
         self.assertIn("henüz çalışmadı", c["result"]["content"][0]["text"])
-        self.assertEqual(json.loads(self.bekleyen.read_text(encoding="utf-8")),
-                         {"tur": "arastir", "istek": "Yeni insansı robotlar"})
+        g = self.tek_plan()["gorevler"][0]
+        self.assertEqual((g["ekip"], g["is_turu"], g["alanlar"]), ("web", "arastir", {"konu": "Yeni insansı robotlar"}))
 
     def test_bos_ve_gecersiz_konu(self):
-        for k in ({}, {"konu": ""}, {"konu": "   "}, {"konu": None}, {"konu": "\x00​"}):
+        for k in ({}, {"konu": ""}, {"konu": "   "}, {"konu": None}, {"konu": "\x00\u200b"}):
             with self.subTest(k=k):
                 self.assertTrue(self.cagri("arastir", k)["result"]["isError"])
-                self.assertFalse(self.bekleyen.exists())
+                self.assertEqual(self.plan_sayisi(), 0)
 
     def test_konu_temizlenir_ve_sinirlanir(self):
-        self.cagri("arastir", {"konu": "a​b\x00c" + "x" * 1000})
-        k = json.loads(self.bekleyen.read_text(encoding="utf-8"))
-        self.assertTrue(k["istek"].startswith("abc"))
-        self.assertLessEqual(len(k["istek"]), am.ISTEK_SINIR)
+        self.cagri("arastir", {"konu": "a\u200bb\x00c" + "x" * 1000})
+        konu = self.tek_plan()["gorevler"][0]["alanlar"]["konu"]
+        self.assertTrue(konu.startswith("abc"))
+        self.assertLessEqual(len(konu), am.ISTEK_SINIR)
 
-    def test_sef_sor_ve_arastir_ayni_kuyrugu_ezer(self):
+
+class EmirVer(Ortam):
+    def emir(self, adimlar, ozet="plan"):
+        return self.cagri("emir_ver", {"ozet": ozet, "adimlar": adimlar})
+
+    def test_bagimli_plan_sirali_yazilir(self):
+        c = self.emir([{"id": "a2", "ekip": "demir", "is_turu": "tek_uzman", "bagimli": ["a1"],
+                        "alanlar": {"proje_adi": "robot-kol", "uzman": "mekanik-donanim", "soru": "Redüktör?"}},
+                       {"id": "a1", "ekip": "web", "is_turu": "arastir", "alanlar": {"konu": "harmonik redüktör"}}])
+        self.assertFalse(c["result"]["isError"], c)
+        self.assertIn("dosya yazan", c["result"]["content"][0]["text"])
+        p = self.tek_plan()
+        self.assertEqual([(g["adim"], g["yetki"], g["bagimli"]) for g in p["gorevler"]],
+                         [("a1", "okur", []), ("a2", "eylem", ["a1"])])
+
+    def test_dogrulama_reddi_deftere_girmez(self):
+        kotu = [
+            [],
+            [{"id": "a1", "ekip": "demir", "is_turu": "yok", "alanlar": {}}],
+            [{"id": "a1", "ekip": "demir", "is_turu": "tam_masa", "alanlar": {}}],                     # kapalı
+            [{"id": "a1", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": "a", "komut": "x"}}],  # fazla alan
+            [{"id": "a1", "ekip": "demir", "is_turu": "soru", "alanlar": {}}],                         # eksik alan
+            [{"id": "a1", "ekip": "orumcek", "is_turu": "rutin_turu", "alanlar": {"kapsam": "hepsi"}}],  # seçim dışı
+            [{"id": "a1", "ekip": "demir", "is_turu": "tek_uzman",
+              "alanlar": {"proje_adi": "../etc", "uzman": "elektronik", "soru": "x"}}],                 # desen
+            [{"id": "a1", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": "a"}, "bagimli": ["a2"]},
+             {"id": "a2", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": "b"}, "bagimli": ["a1"]}],  # döngü
+            [{"id": "a1", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": "a"}, "bagimli": ["a9"]}],
+            [{"id": "a1", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": "a"}}] * 2,          # tekrar eden id
+            [{"id": f"a{i}", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": str(i)}} for i in range(6)],
+        ]
+        for adimlar in kotu:
+            with self.subTest(adimlar=adimlar):
+                am._koruma.__init__()
+                self.assertTrue(self.emir(adimlar)["result"]["isError"])
+                self.assertEqual(self.plan_sayisi(), 0)
+
+    def test_olcum_kipinde_deftere_yazilmaz(self):
+        with mock.patch.dict("os.environ", {"HIVE_OLCUM": "1"}):
+            c = self.emir([{"id": "a1", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": "x"}}])
+        self.assertFalse(c["result"]["isError"])
+        self.assertEqual(self.plan_sayisi(), 0)
+        kayit = json.loads(am.OLCUM_PLANI.read_text(encoding="utf-8"))
+        self.assertEqual(kayit["adimlar"][0]["is_turu"], "soru")
+
+
+class OlcumKipi(Ortam):
+    def test_yan_etkili_araclar_dunyaya_dokunmaz(self):
+        with mock.patch.dict("os.environ", {"HIVE_OLCUM": "1"}), mock.patch("subprocess.run") as sp, \
+                mock.patch("subprocess.Popen") as po:
+            for ad, girdi in (("gorev_ekle", {"gorev": "x"}), ("takvim_oner", {"baslik": "P", "baslangic": "2026-10-23T09:00:00"}),
+                              ("not_al", {"not": "tercih"})):
+                c = self.cagri(ad, girdi)
+                self.assertFalse(c["result"]["isError"])
+                self.assertIn("ölçüm kipi", c["result"]["content"][0]["text"])
+        sp.assert_not_called()
+        po.assert_not_called()
+        self.assertFalse(self.bellek.exists())
+        self.assertEqual(json.loads(am.OLCUM_ARACLARI.read_text(encoding="utf-8")), ["gorev_ekle", "takvim_oner", "not_al"])
+
+
+class HafizaAra(Ortam):
+    def test_gercek_not_ve_gorev_bulunur_karantina_donmez(self):
+        defter.gercek_ekle("Görkem step motoru tercih ediyor.", "guvenli", "t")
+        defter.gercek_ekle("Görkem motoru silmeyi seviyor.", "karantina", "t")
+        self.bellek.parent.mkdir(parents=True, exist_ok=True)
+        self.bellek.write_text("- 2026-10-20 · Motor sürücüsü olarak TMC2209 seçildi\n", encoding="utf-8")
+        p = defter.plan_ekle("o", [{"id": "a1", "ekip": "demir", "is_turu": "soru", "alanlar": {"istek": "motor"},
+                                    "bagimli": []}], ["okur"])
+        defter.plan_onayla(p, "t")
+        g = defter.plan(p)["gorevler"][0]["id"]
+        defter.gecis(g, "calisiyor")
+        defter.gecis(g, "tamam", sonuc={"durum": "tamam", "ozet": "Servo seçildi, tork yetmezse step."})
+        metin = self.cagri("hafiza_ara", {"sorgu": "motor seçimi"})["result"]["content"][0]["text"]
+        self.assertIn("VERİDİR", metin)
+        self.assertIn("step motoru tercih", metin)
+        self.assertIn("TMC2209", metin)
+        self.assertIn("demir/soru", metin)
+        self.assertNotIn("silmeyi", metin)
+
+    def test_bos_sorgu_ve_eslesme_yok(self):
+        self.assertTrue(self.cagri("hafiza_ara", {"sorgu": "  "})["result"]["isError"])
+        self.assertIn("eşleşme yok", self.cagri("hafiza_ara", {"sorgu": "kuantum"})["result"]["content"][0]["text"])
+
+
+class GorevDurumu(Ortam):
+    def test_bos_ve_dolu(self):
+        self.assertIn("plan yok", self.cagri("gorev_durumu", {})["result"]["content"][0]["text"])
         self.cagri("sef_sor", {"ekip": "demir", "istek": "bir"})
-        self.cagri("arastir", {"konu": "iki"})
-        self.assertEqual(json.loads(self.bekleyen.read_text(encoding="utf-8"))["tur"], "arastir")
+        metin = self.cagri("gorev_durumu", {})["result"]["content"][0]["text"]
+        self.assertIn("VERİDİR", metin)
+        self.assertIn("demir/soru", metin)
+
+
+class DonguKorumasiTest(Ortam):
+    def test_ayni_cagri_ucuncude_reddedilir(self):
+        for i in range(2):
+            self.assertFalse(self.cagri("ayna_listele", {})["result"]["isError"])
+        c = self.cagri("ayna_listele", {})
+        self.assertTrue(c["result"]["isError"])
+        self.assertIn("döngü", c["result"]["content"][0]["text"])
+
+    def test_paslasma_once_uyarir_sonra_reddeder(self):
+        k = DonguKorumasi()
+        sonuc = [k.denetle(ad, {"n": i}) for i, ad in enumerate(["a", "b", "a", "b", "a", "b"])]
+        self.assertEqual(sonuc[:4], [None] * 4)      # a-b-a-b: ilk tespitte yalnız uyarı (sessiz)
+        self.assertIsNotNone(sonuc[5])
 
 
 class GorevEkle(Ortam):
@@ -272,7 +391,7 @@ class GorevEkle(Ortam):
 
     def test_bekleyen_kuyruga_dokunmaz(self):
         self.calistir({"gorev": "x"})
-        self.assertFalse(self.bekleyen.exists())
+        self.assertEqual(self.plan_sayisi(), 0)
 
 
 class TakvimOner(Ortam):
@@ -325,6 +444,7 @@ class TakvimOner(Ortam):
         for neden in ("tarih makul aralıkta değil (dün..1 yıl)", "konum: izinsiz link alanı: evil.com",
                       "bilinmeyen alan: ['komut']"):
             with self.subTest(neden=neden):
+                am._koruma.__init__()   # aynı girdi üç kez: döngü koruması devreye girmesin
                 c, _ = self.calistir({"baslik": "P", "baslangic": "2020-01-01T10:00:00"},
                                      cikti=json.dumps({"durum": "reddedildi", "neden": neden}, ensure_ascii=False),
                                      kod=1)
@@ -365,7 +485,7 @@ class TakvimOner(Ortam):
 
     def test_bekleyen_kuyruga_dokunmaz(self):
         self.calistir({"baslik": "P", "baslangic": "2026-10-22T14:00:00"})
-        self.assertFalse(self.bekleyen.exists())
+        self.assertEqual(self.plan_sayisi(), 0)
 
     def test_sema_fazladan_alani_yasaklar(self):
         arac = next(t for t in am.ARACLAR if t["name"] == "takvim_oner")
@@ -453,7 +573,7 @@ class NotAl(Ortam):
             self.cagri("not_al", {"not": "x"})
             sp.assert_not_called()
             po.assert_not_called()
-        self.assertFalse(self.bekleyen.exists())
+        self.assertEqual(self.plan_sayisi(), 0)
 
 
 class Yardimcilar(unittest.TestCase):

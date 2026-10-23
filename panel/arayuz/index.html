@@ -11,14 +11,18 @@
   <header class="ust">
     <div class="marka">
       <svg class="marka-iz" viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M16 2 28 9v14l-12 7L4 23V9z" fill="none" stroke="currentColor" stroke-width="2"/>
-        <path d="M16 11l5 3v6l-5 3-5-3v-6z" fill="currentColor"/>
+        <path d="M16 1.5 29 9v14l-13 7.5L3 23V9z" fill="currentColor" opacity=".9"/>
+        <path d="M16 10.5l5 2.9v5.8L16 22l-5-2.8v-5.8z" fill="#03090d" opacity=".55"/>
       </svg>
-      <h1>HIVE&nbsp;MIND</h1>
-      <span class="marka-alt">Ekiplerin üstünde tek muhatap</span>
+      <div>
+        <h1>HIVE&nbsp;MIND</h1>
+        <span class="marka-alt">Görkem · Üst yapay zekâ · <span id="canliYazi">Canlı</span></span>
+      </div>
     </div>
+
+    <div class="saat" aria-hidden="true"><span id="saatAna">00:00:00</span><span class="saat-sn" id="saatSn">.00</span></div>
+
     <div class="ust-sag">
-      <span class="pano-saat" id="panoSaat" title="Pano 30 saniyede bir kodla yenilenir (0 token)">Pano bekleniyor</span>
       <span class="ses-ipucu" id="sesIpucu" role="status"></span>
       <button class="dugme hayalet ses-dugme" id="sesDugme" type="button" aria-pressed="true"
               title="Hive Mind'ın cevaplarını Windows'un yerleşik sesiyle oku">
@@ -32,15 +36,31 @@
     </div>
   </header>
 
-  <aside class="kolon sol" aria-labelledby="ekiplerBaslik">
-    <h2 id="ekiplerBaslik">Ekipler</h2>
-    <div class="ekipler" id="ekipler"></div>
+  <aside class="kolon sol">
+    <section class="pano-kutu" aria-labelledby="sistemBaslik">
+      <h2 id="sistemBaslik">Sistem durumu <span class="pano-saat" id="panoSaat" title="Pano 30 saniyede bir kodla yenilenir (0 token)">bekleniyor</span></h2>
+      <div class="olcek">
+        <div class="olcek-satir"><span>Ekipler</span><b id="ekipSayi">-</b><i class="cubuk"><i id="ekipCubuk"></i></i></div>
+        <div class="olcek-satir"><span>Çalışan</span><b id="calisanSayi">-</b><i class="cubuk camgobegi"><i id="calisanCubuk"></i></i></div>
+        <div class="olcek-satir"><span>Onay bekleyen</span><b id="bekleyenSayi">-</b><i class="cubuk bal"><i id="bekleyenCubuk"></i></i></div>
+      </div>
+      <div class="ekipler" id="ekipler"></div>
+    </section>
+
+    <section class="pano-kutu esnek" aria-labelledby="otomasyonBaslik">
+      <h2 id="otomasyonBaslik">Günlük otomasyonlar</h2>
+      <ol class="zaman-cizelgesi" id="otomasyonlar"><li class="bos-satir">Zamanlayıcı okunuyor</li></ol>
+    </section>
   </aside>
 
   <main class="orta">
     <section class="cekirdek" aria-label="Hive Mind durumu">
       <canvas id="cekirdek" aria-hidden="true"></canvas>
-      <p class="faz" id="faz" role="status" aria-live="polite"><span id="fazAd">Dinliyor</span><span id="fazSure"></span></p>
+      <div class="faz" id="faz" role="status" aria-live="polite">
+        <span class="faz-nokta" aria-hidden="true"></span>
+        <p><span id="fazAd">Beklemede</span><span id="fazSure"></span></p>
+        <p class="faz-alt" id="fazAlt">Yaz ya da mikrofona bas</p>
+      </div>
     </section>
 
     <section class="sohbet" aria-label="Sohbet">
@@ -51,29 +71,36 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
         </button>
         <label class="gizli" for="metin">Hive Mind'a yaz</label>
-        <textarea id="metin" rows="1" maxlength="4000" placeholder="Hive Mind'a yaz. Enter gönderir, Shift+Enter yeni satır."></textarea>
-        <button class="dugme bal" id="gonder" type="submit">Gönder</button>
+        <textarea id="metin" rows="1" maxlength="4000" placeholder="Hive Mind'a yaz · Enter gönderir · görevler, hafıza, onayla N"></textarea>
+        <button class="dugme vurgu" id="gonder" type="submit">Gönder</button>
       </form>
     </section>
   </main>
 
-  <aside class="kolon sag" aria-labelledby="onayBaslik">
-    <h2 id="onayBaslik">Onay bekleyenler</h2>
-    <div id="oneriler"></div>
+  <aside class="kolon sag">
+    <section class="pano-kutu" aria-labelledby="onayBaslik">
+      <h2 id="onayBaslik">Onay kuyruğu <span class="rozet-sayi" id="kuyrukSayi" hidden></span></h2>
+      <div id="oneriler"></div>
+    </section>
+
+    <section class="pano-kutu esnek" aria-labelledby="gorevBaslik">
+      <h2 id="gorevBaslik">Görevler</h2>
+      <ol class="gorevler" id="gorevler"><li class="bos-satir">Defter okunuyor</li></ol>
+    </section>
   </aside>
 </div>
 
 <div class="kapi" id="kapi" role="dialog" aria-modal="true" aria-labelledby="kapiBaslik">
   <form class="kapi-kutu" id="kapiForm" autocomplete="off">
     <svg class="kapi-iz" viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M16 2 28 9v14l-12 7L4 23V9z" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <path d="M16 11l5 3v6l-5 3-5-3v-6z" fill="currentColor"/>
+      <path d="M16 1.5 29 9v14l-13 7.5L3 23V9z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+      <path d="M16 10.5l5 2.9v5.8L16 22l-5-2.8v-5.8z" fill="currentColor"/>
     </svg>
     <h2 id="kapiBaslik">HIVE MIND</h2>
     <p class="kapi-alt">Ajan Ofisi Şef paneliyle aynı parola</p>
     <label class="gizli" for="parola">Parola</label>
     <input id="parola" type="password" placeholder="Parola" maxlength="200">
-    <button class="dugme bal" id="kapiDugme" type="submit">Aç</button>
+    <button class="dugme vurgu" id="kapiDugme" type="submit">Aç</button>
     <p class="kapi-mesaj" id="kapiMesaj" role="alert"></p>
   </form>
 </div>

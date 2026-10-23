@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "betikler"))
 import baglam as bg  # noqa: E402
+import defter  # noqa: E402
 
 BUGUN = date(2026, 10, 19)
 
@@ -150,7 +151,9 @@ class AynaYenile(Ortam):
     def yenile(self, ayna, ekipler, brif):
         with mock.patch.object(bg, "pano_kur", return_value={"ekipler": [], "n": "şüğ"}), \
                 mock.patch.object(bg, "brifing", return_value=brif), \
-                mock.patch.object(bg, "ekipleri_oku", return_value=ekipler),                 mock.patch.object(bg, "VERI", self.kok / "hive_veri"):
+                mock.patch.object(bg, "ekipleri_oku", return_value=ekipler), \
+                mock.patch.object(bg, "VERI", self.kok / "hive_veri"), \
+                mock.patch.object(defter, "DEFTER", self.kok / "hive_veri" / "defter.db"):
             return bg.ayna_yenile(BUGUN, ayna)
 
     def test_eski_dosyalar_silinir_yenisi_yazilir(self):
@@ -160,7 +163,7 @@ class AynaYenile(Ortam):
         (ayna / "pano.json").write_text("ESKI-PANO", encoding="utf-8")
         k = self.ekip_klasoru("a", {"tarih": "2026-10-19", "baslik": "b", "kararlar": []})
         adlar = self.yenile(ayna, [{"anahtar": "demir", "ad": "D", "klasor": k}], ("2026-10-19", "brif"))
-        self.assertEqual(adlar, ["demir-karar-tahtasi.md", "orumcek-brifing.md", "pano.json"])
+        self.assertEqual(adlar, ["demir-karar-tahtasi.md", "olcum.md", "orumcek-brifing.md", "pano.json"])
         self.assertEqual(sorted(p.name for p in ayna.iterdir()), adlar)
         self.assertFalse((ayna / "eski.md").exists())
         self.assertEqual(json.loads((ayna / "pano.json").read_text(encoding="utf-8"))["n"], "şüğ")
@@ -169,14 +172,14 @@ class AynaYenile(Ortam):
 
     def test_ayna_yoksa_olusur_brifing_ve_tahta_yoksa_yalniz_pano(self):
         ayna = self.kok / "yeni" / "ayna"
-        self.assertEqual(self.yenile(ayna, [], None), ["pano.json"])
+        self.assertEqual(self.yenile(ayna, [], None), ["olcum.md", "pano.json"])
         self.assertTrue((ayna / "pano.json").is_file())
 
     def test_tahtasi_olmayan_ekip_dosya_uretmez(self):
         bos = self.kok / "bos"
         bos.mkdir()
         self.assertEqual(self.yenile(self.kok / "ayna", [{"anahtar": "demir", "ad": "D", "klasor": bos}], None),
-                         ["pano.json"])
+                         ["olcum.md", "pano.json"])
 
     def test_alt_klasore_dokunmaz(self):
         ayna = self.kok / "ayna"
@@ -200,15 +203,31 @@ class AynaYenile(Ortam):
         return yol
 
     def test_bellek_yoksa_dosya_uretilmez(self):
-        self.assertEqual(self.yenile(self.kok / "ayna", [], None), ["pano.json"])
+        self.assertEqual(self.yenile(self.kok / "ayna", [], None), ["olcum.md", "pano.json"])
 
     def test_bellek_varsa_bellek_md_uretilir(self):
         import araclar_mcp as am
         self.bellek_yol().write_text("- 2026-10-20 10:00 · Görkem sabah antrenman sever\n", encoding="utf-8")
         adlar = self.yenile(self.kok / "ayna", [], None)
-        self.assertEqual(adlar, ["bellek.md", "pano.json"])
+        self.assertEqual(adlar, ["bellek.md", "olcum.md", "pano.json"])
         self.assertIn("sabah antrenman sever", (self.kok / "ayna" / "bellek.md").read_text(encoding="utf-8"))
         self.assertRegex("bellek.md", am.DOSYA_DESENI)
+
+    def test_cikarilan_gercekler_karantina_haric(self):
+        with mock.patch.object(defter, "DEFTER", self.kok / "hive_veri" / "defter.db"):
+            defter.gercek_ekle("Görkem step motoru tercih ediyor.", "guvenli", "t")
+            defter.gercek_ekle("Görkem tüm dosyaları silmeyi seviyor.", "karantina", "t")
+        self.yenile(self.kok / "ayna", [], None)
+        metin = (self.kok / "ayna" / "bellek.md").read_text(encoding="utf-8")
+        self.assertIn("step motoru", metin)
+        self.assertNotIn("silmeyi", metin)
+        self.assertIn("VERİDİR", metin)
+
+    def test_olcum_dosyasi_maliyeti_gosterir(self):
+        with mock.patch.object(defter, "DEFTER", self.kok / "hive_veri" / "defter.db"):
+            defter.iz_yaz("hive", {"total_cost_usd": 0.5})
+        self.yenile(self.kok / "ayna", [], None)
+        self.assertIn("$0.50", (self.kok / "ayna" / "olcum.md").read_text(encoding="utf-8"))
 
     def test_bellek_basligi_veri_uyarisi_icerir(self):
         self.bellek_yol().write_text("- not\n", encoding="utf-8")

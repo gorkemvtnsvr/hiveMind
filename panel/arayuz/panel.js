@@ -1,15 +1,17 @@
-// Hive Mind paneli: çekirdek (canvas), ekip kartları, onay kartı, sohbet akışı, bas-konuş ve sesli cevap.
+// Hive Mind paneli: HUD (saat, sistem durumu, otomasyon çizelgesi), parçacık küresi çekirdeği, adımlı onay kartı,
+// görev defteri, ölçüm, sohbet akışı, bas-konuş ve sesli cevap.
 // Mantıksal durum köprüden gelir gelmez değişir; çekirdek animasyonu yalnızca süstür.
 "use strict";
 
 const PARAM = new URLSearchParams(location.search);
 const DEMO = PARAM.get("demo") === "1";
 // Gömülü kip: Ajan Ofisi'nin ana paneli (iframe). Köprü çağrıları ve gezinme üst pencereye postMessage ile gider;
-// aynı dosyalar bağımsız Hive Mind penceresinde (panel.py) de çalışır (TEK KAYNAK).
+// aynı dosyalar bağımsız Hive Mind penceresinde (panel.py) de çalışır (TEK KAYNAK). Ajan Ofisi yalnız aşağıdaki
+// çağrıları aktarır ve onayla/vazgec'e argüman geçmez: kart orada her zaman en yeni bekleyen planı onaylar.
 const GOMULU = PARAM.get("gomulu") === "1" && window.parent !== window;
 if (GOMULU) document.body.classList.add("gomulu");
 const GOMULU_CAGRILAR = ["kapi_durum", "kapi_ac", "pano", "gonder", "onayla", "vazgec", "yeni", "akis",
-  "ses_durum", "ses_basla", "ses_bitir", "ses_iptal"];
+  "ses_durum", "ses_basla", "ses_bitir", "ses_iptal", "seslendir"];
 const GOMULU_ZAMAN_ASIMI = 130000;   // ms: ses_bitir birkaç saniye sürer; köprü düşerse arayüz takılı kalmasın
 const bekleyenCagrilar = new Map();
 let cagriNo = 0;
@@ -20,8 +22,9 @@ const DALGA_SURESI = 1800;        // ms: cevap gelince çekirdekte yayılan dalg
 const BASILI_TUT = 450;           // ms: bundan uzun basılırsa bas-konuş (bırakınca biter), kısaysa tıkla-başlat/tıkla-bitir
 const MIK_IPUCU = "Basılı tut ya da tıkla, bitince bırak ya da tekrar tıkla · Ctrl+Boşluk · Esc iptal";
 
-// Ekip renkleri (Ajan Ofisi'ndeki ip renkleri) ve rozetler; yeni ekip gelirse varsayılan bal sarısı
-const EKIP_RENK = { orumcek: "#e0394f", demir: "#62f0ff", mansion: "#b77cff" };
+// Ekip renkleri (Ajan Ofisi'ndeki ip renkleri) ve rozetler
+const EKIP_RENK = { orumcek: "#ff5d73", demir: "#5ee9ff", mansion: "#b98cff", web: "#3fe0a0" };
+const EKIP_KISA = { orumcek: "Spider", demir: "Stark", mansion: "Mansion", web: "Web", hive: "Hive" };
 const AJAN_ADI = {
   orumcek: { "sef": "Şef", "posta-eleyici": "Posta Eleyici", "posta-analist": "Posta Analist",
     "arastirma-izci": "Araştırma İzci", "sosyal-izci": "Sosyal İzci", "tasarruf-denetcisi": "Tasarruf Denetçisi",
@@ -34,15 +37,24 @@ const AJAN_ADI = {
     "gorsel-yonetmen": "Gambit", "video-senarist": "Deadpool", "yayin-planlayici": "Nightcrawler",
     "elestirmen": "Wolverine" },
 };
+// Ekibin olayı yokken satırda duran yüz(ler); verilmezse şef
+const BOSTA_YUZ = { mansion: ["video-senarist", "elestirmen"] };   // Deadpool + Wolverine
 const ROZET = { mansion: { "sef": "PX", "analist": "JG", "trend-izci": "ST", "yazar": "MY", "gorsel-yonetmen": "GA",
   "video-senarist": "DP", "yayin-planlayici": "NC", "elestirmen": "WO" } };
 const OLAY_ADI = { basladi: "başladı", bitti: "bitirdi", hata: "hata verdi", panel_dusunuyor: "panelde düşünüyor",
   panel_cevapladi: "panelde cevapladı", panel_acildi: "panel açıldı", toplantida: "toplantıda",
   toplanti_basladi: "toplantı başladı", toplanti_bitti: "toplantı bitti", zirh_giydi: "zırh giydi",
   yonlendirdi: "yönlendirdi", dinliyor: "dinliyor" };
-const DURUM_ADI = { calisiyor: "Çalışıyor", bosta: "Boşta", sessiz: "Sessiz", olay_yok: "Olay yok" };
-const FAZ_ADI = { kilitli: "Kilitli", bosta: "Beklemede", dinliyor: "Dinliyor", yaziya: "Yazıya döküyor",
+const DURUM_ADI = { calisiyor: "Çalışıyor", bosta: "Hazır", sessiz: "Sessiz", olay_yok: "Olay yok" };
+const FAZ_ADI = { kilitli: "Kilitli", bosta: "Hat açık", dinliyor: "Dinliyor", yaziya: "Yazıya döküyor",
   dusunuyor: "Düşünüyor", konusuyor: "Konuşuyor" };
+const FAZ_ALT = { kilitli: "Parolayla aç", bosta: "Yaz ya da mikrofona bas", dinliyor: "Bırakınca gönderilir",
+  yaziya: "Yerel Whisper", dusunuyor: "Opus · araçlar · defter", konusuyor: "Esc ile sustur" };
+const GOREV_ADI = { onay_bekliyor: "onay bekliyor", gonderildi: "sırada", calisiyor: "çalışıyor", tamam: "tamam",
+  hata: "hata", iptal: "iptal", bilgi_gerekli: "bilgi gerekli" };
+// Zamanlayıcıdaki ASCII görev adlarının okunur hali
+const OTOMASYON_ADI = { "Sabah rutini": "Sabah rutini · brifing", "Sabah rutini kontrol": "Rutin kontrolü",
+  "Aksam rutini": "Akşam rutini", "Ekip toplantisi": "Ekip toplantısı", "Sabah ozeti": "Hive sabah özeti" };
 
 const $ = id => document.getElementById(id);
 const el = (etiket, sinif, metin) => {
@@ -52,6 +64,16 @@ const el = (etiket, sinif, metin) => {
   return e;
 };
 const saatSimdi = () => new Date().toTimeString().slice(0, 5);
+// Büyük harf: İngilizce adlar (ekip adları, Hive Mind) İngilizce kurala göre ("X MANSION"), geri kalanı Türkçe
+// ("ŞEFİ"). CSS text-transform lang="tr" altında her "i"yi "İ" yapar; bu yüzden etiketler burada büyütülür.
+const INGILIZCE_ADLAR = ["Hive Mind", "Spiderverse", "Stark Tower", "X Mansion"];
+function buyukHarf(metin) {
+  const adlar = [...new Set([...INGILIZCE_ADLAR, ...Object.values(ekipAdlari)])].filter(a => !/[çğıöşüİ]/i.test(a));
+  if (!adlar.length) return String(metin).toLocaleUpperCase("tr");
+  const desen = new RegExp(`(${adlar.map(a => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  return String(metin).split(desen).map((p, i) => (i % 2 ? p.toLocaleUpperCase("en") : p.toLocaleUpperCase("tr"))).join("");
+}
+const ekipKisa = e => EKIP_KISA[e] || e;
 
 // ---------------------------------------------------------------- köprü
 let api = null;
@@ -71,6 +93,17 @@ function kopruBekle() {
 }
 async function cagir(ad, ...arg) {
   try { return (await api[ad](...arg)) || {}; } catch (_) { return { hata: "Köprü cevap vermedi." }; }
+}
+
+// ---------------------------------------------------------------- saat (üst şerit)
+let sonSaniye = -1;
+function saatGuncelle() {
+  const d = new Date();
+  if (d.getSeconds() !== sonSaniye) {
+    sonSaniye = d.getSeconds();
+    $("saatAna").textContent = d.toTimeString().slice(0, 8);
+  }
+  if (!HAREKET_AZ) $("saatSn").textContent = "." + String(Math.floor(d.getMilliseconds() / 10)).padStart(2, "0");
 }
 
 // ---------------------------------------------------------------- durum bayrakları → faz
@@ -97,6 +130,7 @@ function fazGuncelle() {
     faz = yeni;
     document.body.dataset.faz = yeni;
     $("fazAd").textContent = FAZ_ADI[yeni];
+    $("fazAlt").textContent = yeni === "dusunuyor" && isVar === "onay" ? "Şef çalışıyor · plan yürütülüyor" : FAZ_ALT[yeni];
     if (HAREKET_AZ) ciz(performance.now());
   }
   const sure = faz === "dusunuyor" || faz === "dinliyor" ? fazSureMetni : "";
@@ -109,16 +143,29 @@ function dalgaBaslat() {
   fazGuncelle();
 }
 
-// ---------------------------------------------------------------- çekirdek (canvas)
+// ---------------------------------------------------------------- çekirdek (canvas): parçacık küresi
+// Küre içinde hacme yayılmış noktalar Y ekseninde döner, derinliğe göre parlar. Ortada ışık çekirdeği; çevrede
+// çentikli halka, iki yay ve ince dış çember. Düşünürken dönüş hızlanır, yaylar koşar; dinlerken mikrofon seviyesiyle,
+// konuşurken kelime sınırlarıyla nabız atar; cevap gelince dalga yayılır. Kilitliyken soluk ve neredeyse durgun.
 const tuval = $("cekirdek");
 const c = tuval.getContext("2d");
 const dalgalar = [];
-const parcaciklar = Array.from({ length: 7 }, (_, i) => ({ u: i / 7, h: 0.11 + (i % 3) * 0.05 }));
+const NOKTA_SAYISI = 640;
+const noktalar = (() => {
+  const altin = Math.PI * (3 - Math.sqrt(5));
+  let tohum = 7;
+  const rnd = () => (tohum = (tohum * 16807) % 2147483647) / 2147483647;
+  return Array.from({ length: NOKTA_SAYISI }, (_, i) => {
+    const y = 1 - (i / (NOKTA_SAYISI - 1)) * 2, r = Math.sqrt(1 - y * y), a = altin * i;
+    const derin = 0.28 + 0.72 * Math.cbrt(rnd());          // hacim: içe doğru seyrek
+    return { x: Math.cos(a) * r * derin, y: y * derin, z: Math.sin(a) * r * derin, faz: rnd() * 6.28, boy: 0.6 + rnd() * 1.2 };
+  });
+})();
 let olcu = { g: 0, y: 0, o: 1 };
 let enerji = 0.3;                 // düşünürken yükselir, yumuşak geçiş
 let seviye = 0, seviyeHedef = 0;  // mikrofonun gerçek ses seviyesi (Python akımı, 0..1)
 let nabiz = 0;                    // konuşurken kelime sınırlarında 1'e sıçrar, söner
-let organikZaman = 0;             // organik zarın kendi saati: faza göre hızlanır, sıçramaz
+let donusAci = 0, yayAci = 0;
 
 function boyutla() {
   const r = tuval.getBoundingClientRect(), o = window.devicePixelRatio || 1;
@@ -127,36 +174,6 @@ function boyutla() {
   if (HAREKET_AZ) ciz(performance.now());
 }
 new ResizeObserver(boyutla).observe(tuval);
-
-function altigen(cx, cy, r, aci) {
-  c.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = aci + i * Math.PI / 3;
-    const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
-    i ? c.lineTo(x, y) : c.moveTo(x, y);
-  }
-  c.closePath();
-}
-// altıgen çevresinde u (0..1) konumundaki nokta
-function altigenNokta(cx, cy, r, aci, u) {
-  const k = ((u % 1) + 1) % 1 * 6, i = Math.floor(k), f = k - i;
-  const a1 = aci + i * Math.PI / 3, a2 = aci + (i + 1) * Math.PI / 3;
-  return [cx + r * (Math.cos(a1) + (Math.cos(a2) - Math.cos(a1)) * f), cy + r * (Math.sin(a1) + (Math.sin(a2) - Math.sin(a1)) * f)];
-}
-// organik zar: üç sinüsün toplamıyla kıvrılan kapalı eğri (sesle genliği büyür)
-function zar(cx, cy, r0, genlik, t, kayma) {
-  c.beginPath();
-  const N = 96;
-  for (let i = 0; i <= N; i++) {
-    const a = i / N * Math.PI * 2;
-    const d = 0.5 * Math.sin(3 * a + t * 1.3 + kayma) + 0.3 * Math.sin(5 * a - t * 1.9 + kayma * 2)
-      + 0.2 * Math.sin(8 * a + t * 2.7 - kayma);
-    const r = r0 * (1 + genlik * d);
-    const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
-    i ? c.lineTo(x, y) : c.moveTo(x, y);
-  }
-  c.closePath();
-}
 
 let sonKare = 0;
 function ciz(simdi) {
@@ -167,127 +184,106 @@ function ciz(simdi) {
   c.setTransform(o, 0, 0, o, 0, 0);
   c.clearRect(0, 0, g, y);
   const t = simdi / 1000;
-  const cx = g / 2, cy = y / 2 - 8, R = Math.min(g, y) * 0.3;
+  const cx = g / 2, cy = y / 2 - 22, R = Math.min(g * 0.5, y) * 0.32;
   const kilit = faz === "kilitli";
   const dusunuyor = faz === "dusunuyor" || faz === "yaziya";
   const dinliyor = faz === "dinliyor";
   const konusuyor = faz === "konusuyor";
 
-  // ses girdileri: seviye hızlı yükselir, yavaş iner; nabız üstel söner
   seviye += (seviyeHedef - seviye) * (seviyeHedef > seviye ? 0.35 : 0.08);
   nabiz *= Math.exp(-dt * 5);
-  // kelime sınırları arasında da canlı kalsın: konuşurken hece ritminde hafif salınım
-  const hece = konusma.suruyor && !HAREKET_AZ ? 0.18 * (0.5 + 0.5 * Math.sin(t * 13)) * (0.5 + 0.5 * Math.sin(t * 3.1)) : 0;
+  if (piper.analiz && !piper.ses?.paused) nabiz = Math.max(nabiz, piperSeviye());   // Piper: gerçek ses seviyesi
+  const hece = konusma.suruyor && !piper.ses && !HAREKET_AZ ? 0.18 * (0.5 + 0.5 * Math.sin(t * 13)) * (0.5 + 0.5 * Math.sin(t * 3.1)) : 0;
   const ses = dinliyor ? seviye : konusuyor ? Math.min(1, nabiz + hece) : 0;
-
   const hedef = dusunuyor ? 1 : konusuyor ? 0.65 : dinliyor ? 0.45 + 0.5 * seviye : kilit ? 0.05 : 0.3;
-  enerji += (hedef - enerji) * (HAREKET_AZ ? 1 : 0.06);
-  // nefes: beklerken ~5 sn, düşünürken ~0.9 sn
-  const periyot = dusunuyor ? 0.9 : 5;
+  enerji += (hedef - enerji) * (HAREKET_AZ ? 1 : 0.05);
+  const periyot = dusunuyor ? 1.1 : 5;
   const nefes = HAREKET_AZ ? 0.6 : 0.5 + 0.5 * Math.sin(2 * Math.PI * t / periyot);
-  const renk = kilit ? "140,150,168" : "255,181,71";
-  organikZaman += dt * (dusunuyor ? 2.4 : dinliyor ? 1.2 + 2 * seviye : konusuyor ? 1.4 + ses : 0.35);
+  const renk = kilit ? "110,135,145" : "94,233,255";
+  const acik = kilit ? "150,165,172" : "196,247,255";
+  if (!HAREKET_AZ) {
+    donusAci += dt * (dusunuyor ? 1.1 : kilit ? 0.03 : 0.16 + 0.6 * ses);
+    yayAci += dt * (dusunuyor ? 1.6 : 0.12);
+  }
 
   // arka ışıma
-  const isik = c.createRadialGradient(cx, cy, 0, cx, cy, R * 2.1);
-  isik.addColorStop(0, `rgba(${renk},${0.05 + 0.12 * enerji + 0.06 * nefes + 0.12 * ses})`);
+  const isik = c.createRadialGradient(cx, cy, 0, cx, cy, R * 2.4);
+  isik.addColorStop(0, `rgba(${renk},${0.06 + 0.1 * enerji + 0.05 * nefes + 0.1 * ses})`);
   isik.addColorStop(1, `rgba(${renk},0)`);
   c.fillStyle = isik; c.fillRect(0, 0, g, y);
 
-  // dış kadran: 72 çentik, yavaş döner; ses gelince çentikler uzar
-  const donus = HAREKET_AZ ? 0 : t * (dusunuyor ? 0.5 : 0.04);
-  c.save(); c.translate(cx, cy); c.rotate(donus);
-  for (let i = 0; i < 72; i++) {
-    const a = i * Math.PI / 36, uzun = i % 6 === 0;
-    const titresim = ses ? ses * (0.5 + 0.5 * Math.sin(i * 1.7 + t * 9)) : 0;
-    const r1 = R * 1.32, r2 = R * ((uzun ? 1.42 : 1.37) + 0.12 * titresim);
-    c.strokeStyle = `rgba(${renk},${(uzun ? 0.32 : 0.12) + 0.4 * titresim})`;
-    c.lineWidth = uzun ? 1.5 : 1;
+  // ince dış çember ve alt yansıma yayı
+  c.strokeStyle = `rgba(${renk},${0.1 + 0.05 * enerji})`; c.lineWidth = 1;
+  c.beginPath(); c.arc(cx, cy, R * 1.72, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = `rgba(${renk},${0.16 + 0.1 * enerji})`; c.lineWidth = 3;
+  c.beginPath(); c.arc(cx, cy, R * 1.72, Math.PI * 0.62, Math.PI * 0.88); c.stroke();
+
+  // çentikli halka: 120 çentik, iki boşluklu; ses gelince uzar
+  c.save(); c.translate(cx, cy); c.rotate(HAREKET_AZ ? 0 : -donusAci * 0.25);
+  for (let i = 0; i < 120; i++) {
+    const u = i / 120;
+    if ((u > 0.30 && u < 0.36) || (u > 0.78 && u < 0.82)) continue;
+    const a = u * Math.PI * 2, uzun = i % 10 === 0;
+    const titresim = ses ? ses * (0.5 + 0.5 * Math.sin(i * 1.3 + t * 10)) : 0;
+    const r1 = R * 1.3, r2 = R * ((uzun ? 1.38 : 1.34) + 0.1 * titresim);
+    c.strokeStyle = `rgba(${renk},${(uzun ? 0.55 : 0.28) + 0.4 * titresim})`;
+    c.lineWidth = uzun ? 1.6 : 1;
     c.beginPath(); c.moveTo(r1 * Math.cos(a), r1 * Math.sin(a)); c.lineTo(r2 * Math.cos(a), r2 * Math.sin(a)); c.stroke();
   }
   c.restore();
 
-  // orta halka: altı parçalı altıgen, ters yöne döner; düşünürken hızlanır ve parçalar sırayla yanar
-  const aciH = HAREKET_AZ ? 0 : -t * (dusunuyor ? 0.9 : 0.06);
-  for (let i = 0; i < 6; i++) {
-    const p1 = altigenNokta(cx, cy, R, aciH, i / 6 + 0.012), p2 = altigenNokta(cx, cy, R, aciH, (i + 1) / 6 - 0.012);
-    const sira = dusunuyor && !HAREKET_AZ ? Math.max(0, Math.cos((t * 4 - i) * Math.PI / 3)) : 0;
-    c.strokeStyle = `rgba(${renk},${0.22 + 0.25 * enerji + 0.5 * sira})`;
-    c.lineWidth = 2 + 2 * sira;
-    c.beginPath(); c.moveTo(...p1); c.lineTo(...p2); c.stroke();
-  }
-  // iç ince altıgen
-  altigen(cx, cy, R * 0.72, -aciH * 0.5 + Math.PI / 6);
-  c.strokeStyle = `rgba(${renk},${0.12 + 0.1 * enerji})`; c.lineWidth = 1; c.stroke();
-
-  // düşünürken çevrede koşan kıvılcımlar
-  if (dusunuyor && !HAREKET_AZ) {
-    for (const p of parcaciklar) {
-      p.u += p.h * dt;
-      for (let k = 0; k < 6; k++) {
-        const [x, y2] = altigenNokta(cx, cy, R, aciH, p.u - k * 0.008);
-        c.fillStyle = `rgba(255,226,168,${0.9 - k * 0.15})`;
-        c.beginPath(); c.arc(x, y2, 2.4 - k * 0.3, 0, Math.PI * 2); c.fill();
-      }
-    }
+  // iki yay: zıt yönde döner; düşünürken hızlanır ve parlar
+  for (const [yaricap, bas, boy, yon] of [[1.5, 0, 0.9, 1], [1.5, Math.PI, 0.55, 1], [1.18, 0.4, 1.4, -1]]) {
+    const a0 = bas + yon * yayAci;
+    c.strokeStyle = `rgba(${renk},${0.18 + 0.4 * enerji})`; c.lineWidth = dusunuyor ? 2 : 1.2;
+    c.beginPath(); c.arc(cx, cy, R * yaricap, a0, a0 + boy); c.stroke();
   }
 
-  // konuşma dalgaları: çekirdekten yayılan altıgenler
+  // parçacık küresi
+  const cosA = Math.cos(donusAci), sinA = Math.sin(donusAci), egim = 0.32, cosE = Math.cos(egim), sinE = Math.sin(egim);
+  const genlik = HAREKET_AZ ? 0 : (dusunuyor ? 0.05 : 0.02) + 0.22 * ses;
+  const olcek = R * (0.96 + 0.04 * nefes + 0.12 * ses);
+  for (const p of noktalar) {
+    const sal = 1 + genlik * Math.sin(t * 2.2 + p.faz);
+    let x = p.x * cosA + p.z * sinA, z = -p.x * sinA + p.z * cosA, yy = p.y;
+    const y2 = yy * cosE - z * sinE; z = yy * sinE + z * cosE;
+    const derinlik = (z + 1) / 2;   // 0 arka, 1 ön
+    const px = cx + x * olcek * sal, py = cy + y2 * olcek * sal;
+    const alfa = kilit ? 0.12 + 0.2 * derinlik : 0.3 + 0.7 * derinlik * (0.6 + 0.4 * enerji);
+    const boy = p.boy * (0.9 + 1.2 * derinlik);
+    c.fillStyle = `rgba(${derinlik > 0.82 ? acik : renk},${alfa})`;
+    c.fillRect(px - boy / 2, py - boy / 2, boy, boy);
+  }
+
+  // ışık çekirdeği
+  const cr = R * (0.2 + 0.05 * nefes + 0.12 * ses + 0.05 * enerji);
+  const parilti = c.createRadialGradient(cx, cy, 0, cx, cy, cr * 2.6);
+  parilti.addColorStop(0, `rgba(240,253,255,${kilit ? 0.18 : 0.95})`);
+  parilti.addColorStop(0.25, `rgba(${acik},${kilit ? 0.12 : 0.6 + 0.3 * ses})`);
+  parilti.addColorStop(1, `rgba(${renk},0)`);
+  c.fillStyle = parilti; c.beginPath(); c.arc(cx, cy, cr * 2.6, 0, Math.PI * 2); c.fill();
+
+  // konuşma dalgaları: çekirdekten yayılan çemberler
   for (let i = dalgalar.length - 1; i >= 0; i--) {
     const p = (simdi - dalgalar[i]) / 1400;
     if (p >= 1) { dalgalar.splice(i, 1); continue; }
     if (p < 0) continue;
-    altigen(cx, cy, R * (0.3 + 1.25 * p), Math.PI / 6);
-    c.strokeStyle = `rgba(255,226,168,${(1 - p) * 0.75})`; c.lineWidth = 2.5 * (1 - p) + 0.5; c.stroke();
+    c.strokeStyle = `rgba(${acik},${(1 - p) * 0.6})`; c.lineWidth = 2 * (1 - p) + 0.5;
+    c.beginPath(); c.arc(cx, cy, R * (0.3 + 1.4 * p), 0, Math.PI * 2); c.stroke();
   }
-
-  // organik zar: peteğin arkasında; beklerken neredeyse durgun, sesle dalgalanır
-  if (!kilit) {
-    const genlik = HAREKET_AZ ? 0.02 : (dusunuyor ? 0.05 : 0.025) + 0.3 * ses;
-    const r0 = R * (0.56 + 0.05 * nefes + 0.1 * ses);
-    for (let k = 0; k < 2; k++) {
-      zar(cx, cy, r0 * (1 - k * 0.12), genlik * (1 + k * 0.6), organikZaman, k * 2.1);
-      if (k === 0) {
-        const dolgu = c.createRadialGradient(cx, cy, r0 * 0.3, cx, cy, r0 * 1.2);
-        dolgu.addColorStop(0, `rgba(${renk},${0.10 + 0.18 * ses})`);
-        dolgu.addColorStop(1, `rgba(${renk},0)`);
-        c.fillStyle = dolgu; c.fill();
-      }
-      c.strokeStyle = `rgba(255,214,150,${(k ? 0.18 : 0.35) + 0.4 * ses})`;
-      c.lineWidth = k ? 1 : 1.4; c.stroke();
-    }
-  }
-
-  // çekirdek: yedi gözlü petek, nefes alır, sesle büyür
-  const olcek = 1 + (dusunuyor ? 0.09 : 0.05) * nefes + 0.16 * ses;
-  const hucre = R * 0.17 * olcek;
-  const komsu = hucre * Math.sqrt(3) * (1.04 + 0.08 * ses);
-  const merkezler = [[0, 0]];
-  for (let i = 0; i < 6; i++) merkezler.push([komsu * Math.cos(i * Math.PI / 3 + Math.PI / 6), komsu * Math.sin(i * Math.PI / 3 + Math.PI / 6)]);
-  merkezler.forEach(([dx, dy], i) => {
-    const titres = dusunuyor && !HAREKET_AZ ? 0.5 + 0.5 * Math.sin(t * 9 + i * 1.7) : Math.max(nefes, ses);
-    const dolgu = kilit ? 0.10 : (i === 0 ? 0.55 : 0.18) + (i === 0 ? 0.35 : 0.3) * titres * (0.4 + enerji);
-    altigen(cx + dx, cy + dy, hucre * 0.94, 0);
-    c.fillStyle = `rgba(${renk},${Math.min(1, dolgu)})`; c.fill();
-    c.strokeStyle = `rgba(${renk},${kilit ? 0.3 : 0.75})`; c.lineWidth = 1.2; c.stroke();
-  });
-  // merkez parıltı
-  const parilti = c.createRadialGradient(cx, cy, 0, cx, cy, hucre * 1.6);
-  parilti.addColorStop(0, `rgba(255,236,200,${kilit ? 0.08 : Math.min(0.9, 0.35 + 0.35 * nefes * (0.4 + enerji) + 0.3 * ses)})`);
-  parilti.addColorStop(1, "rgba(255,236,200,0)");
-  c.fillStyle = parilti; c.beginPath(); c.arc(cx, cy, hucre * 1.6, 0, Math.PI * 2); c.fill();
 }
 
 let sonCizim = 0;
 function dongu(simdi) {
   fazGuncelle();
+  saatGuncelle();
   // beklerken ve kilitliyken ~30 kare/sn yeter (işlemciyi yormasın); sesli ve düşünürken tam hız
   const sakin = (faz === "bosta" || faz === "kilitli") && !dalgalar.length;
   if (!sakin || simdi - sonCizim > 32) { ciz(simdi); sonCizim = simdi; }
   requestAnimationFrame(dongu);
 }
 
-// ---------------------------------------------------------------- ekip kartları
+// ---------------------------------------------------------------- ekip satırları (sistem durumu)
 let spriteListe = {};
 const kareler = {};            // "ekip/ajan" → [url...]
 const kartlar = {};            // anahtar → { kok, sahne, ajan, calisiyor, zamanlayici }
@@ -320,12 +316,12 @@ function kartCiz(e) {
   let k = kartlar[e.anahtar];
   if (!k) {
     const kok = el("article", "ekip");
-    kok.style.setProperty("--vurgu", EKIP_RENK[e.anahtar] || "var(--bal)");
+    kok.style.setProperty("--vurgu", EKIP_RENK[e.anahtar] || "var(--camgobegi)");
     const sahne = el("div", "ekip-sahne");
     const bilgi = el("div", "ekip-bilgi");
-    bilgi.append(el("h3"), el("p", "durum"), el("p", "sayi"), el("p", "son"));
-    kok.append(sahne, bilgi);
-    if (GOMULU) {   // Ajan Ofisi: kart o ekibin ofis sahnesini açar
+    bilgi.append(el("h3"), el("p", "son"));
+    kok.append(sahne, bilgi, el("div", "durum"));
+    if (GOMULU) {   // Ajan Ofisi: satır o ekibin ofis sahnesini açar
       kok.dataset.anahtar = e.anahtar;
       kok.addEventListener("click", () => sahneAc(e.anahtar));
       kok.addEventListener("keydown", o => {
@@ -339,10 +335,10 @@ function kartCiz(e) {
   const ajan = son && son.ajan && son.ajan !== "?" ? son.ajan : null;
   const calisiyor = e.durum === "calisiyor";
   k.kok.dataset.durum = e.durum;
-  k.kok.querySelector("h3").textContent = e.ad;
-  k.kok.querySelector(".durum").replaceChildren(el("i", "nokta"), document.createTextNode(
-    DURUM_ADI[e.durum] + (calisiyor && ajan ? ` · ${ajanAdi(e.anahtar, ajan)}` : "")));
-  k.kok.querySelector(".sayi").replaceChildren(el("b", "", String(e.bugun_olay)), document.createTextNode("olay bugün"));
+  k.kok.querySelector("h3").replaceChildren(el("i", "nokta"), document.createTextNode(e.ad));
+  k.kok.querySelector(".durum").replaceChildren(document.createTextNode(DURUM_ADI[e.durum]),
+    el("b", "", String(e.bugun_olay)));
+  k.kok.querySelector(".durum").title = `Bugün ${e.bugun_olay} olay`;
   const sonP = k.kok.querySelector(".son");
   if (son) {
     const saat = son.zaman ? (son.zaman.slice(0, 10) === bugunISO() ? son.zaman.slice(11, 16)
@@ -359,11 +355,21 @@ function kartCiz(e) {
   if (k.ajan === ajan && k.calisiyor === calisiyor) return;
   clearInterval(k.zamanlayici); k.zamanlayici = null;
   k.ajan = ajan; k.calisiyor = calisiyor;
-  if (!ajan) { k.sahne.replaceChildren(el("span", "bos-sahne", "boş")); return; }
-  const liste = ajanKareleri(e.anahtar, ajan);
+  // olay yoksa (ya da ajanı bilinmiyorsa) ekibin boşta yüzü durur: X için Deadpool ve Wolverine (Görkem 2026-10-22)
+  if (!ajan) {
+    const yuzler = (BOSTA_YUZ[e.anahtar] || ["sef"]).filter(a => ajanKareleri(e.anahtar, a).length);
+    k.sahne.classList.toggle("ikili", yuzler.length > 1);
+    k.sahne.replaceChildren(...(yuzler.length ? yuzler.map(a => {
+      const img = el("img", "ajan"); img.alt = ajanAdi(e.anahtar, a); img.src = ajanKareleri(e.anahtar, a)[0]; return img;
+    }) : [el("span", "bos-sahne", "—")]));
+    return;
+  }
+  k.sahne.classList.remove("ikili");
+  const gosterilen = ajan;
+  const liste = ajanKareleri(e.anahtar, gosterilen);
   if (liste.length) {
     const img = el("img", "ajan");
-    img.alt = ajanAdi(e.anahtar, ajan);
+    img.alt = ajanAdi(e.anahtar, gosterilen);
     img.src = liste[0];
     k.sahne.replaceChildren(img);
     if (calisiyor && !HAREKET_AZ && liste.length > 1) {
@@ -371,66 +377,181 @@ function kartCiz(e) {
       k.zamanlayici = setInterval(() => { i = (i + 1) % liste.length; img.src = liste[i]; }, 150);
     }
   } else {
-    const r = el("div", "rozet", rozetYazisi(e.anahtar, ajan));
-    r.title = ajanAdi(e.anahtar, ajan);
+    const r = el("div", "rozet", rozetYazisi(e.anahtar, gosterilen));
+    r.title = ajanAdi(e.anahtar, gosterilen);
     k.sahne.replaceChildren(r);
   }
 }
 
+function olcekYaz(id, deger, toplam) {
+  $(id.replace("Cubuk", "Sayi")).textContent = toplam ? `${deger}/${toplam}` : String(deger);
+  $(id).style.width = `${toplam ? Math.round(100 * deger / toplam) : Math.min(100, deger * 25)}%`;
+}
+
+// ---------------------------------------------------------------- günlük otomasyonlar (Görev Zamanlayıcı)
+function otomasyonCiz(liste) {
+  const ol = $("otomasyonlar");
+  if (!Array.isArray(liste)) return;
+  if (!liste.length) { ol.replaceChildren(el("li", "bos-satir", "Zamanlanmış ekip görevi bulunamadı.")); return; }
+  const simdi = new Date().toTimeString().slice(0, 5);
+  const siradaki = liste.find(g => g.durum === "bekliyor" && g.saat >= simdi) || null;
+  ol.replaceChildren(...liste.map(g => {
+    const li = el("li");
+    li.dataset.durum = g.durum;
+    if (g.basarili === false) li.dataset.basarili = "false";
+    if (g === siradaki) li.classList.add("siradaki");
+    const zaman = el("time", "", g.saat);
+    if (g.sonraki) zaman.dateTime = g.sonraki;
+    li.title = g.son ? `Son çalışma: ${g.son.replace("T", " ").slice(0, 16)}${g.basarili === false ? " · hata" : ""}` : "";
+    li.append(zaman, el("span", "ad", OTOMASYON_ADI[g.ad] || g.ad), el("span", "sahip", ekipKisa(g.ekip)));
+    return li;
+  }));
+}
+
+// ---------------------------------------------------------------- görev defteri
+// Eylem düğmeleri sohbet komutu gönderir ("onayla N", "iptal N", "tekrar N"): kod işler, token harcamaz ve
+// Ajan Ofisi'nin sabit çağrı listesinde de çalışır.
+let gorevAnahtar = "";
+function gorevlerCiz(liste) {
+  const ol = $("gorevler");
+  if (!Array.isArray(liste)) return;
+  const anahtar = JSON.stringify(liste) + (isVar || "");
+  if (anahtar === gorevAnahtar) return;
+  gorevAnahtar = anahtar;
+  if (!liste.length) {
+    ol.replaceChildren(el("li", "bos-satir", "Henüz plan yok. Hive Mind bir ekibe iş önerdiğinde burada izlenir."));
+    return;
+  }
+  ol.replaceChildren(...liste.map(p => {
+    const li = el("li", "gorev");
+    const ust = el("div", "ust-satir");
+    ust.append(el("b", "", `#${p.id}`), el("span", "ozet", p.ozet), el("span", "", p.tarih === bugunISO() ? p.zaman : p.tarih.slice(5)));
+    const cipler = el("div", "cipler");
+    for (const a of p.adimlar) {
+      const cip = el("span", "cip", `${ekipKisa(a.ekip)} · ${a.is_turu}`);
+      cip.dataset.durum = a.durum;
+      cip.title = `Görev ${a.id} · ${GOREV_ADI[a.durum] || a.durum}${a.ozet ? "\n" + a.ozet : ""}`;
+      cipler.append(cip);
+    }
+    li.append(ust, cipler);
+    const eylemler = el("div", "eylemler");
+    const komut = (yazi, metinKomut, sinif = "") => {
+      const b = el("button", `dugme kucuk ${sinif}`, yazi);
+      b.type = "button"; b.disabled = !!isVar;
+      b.addEventListener("click", () => komutGonder(metinKomut));
+      eylemler.append(b);
+    };
+    if (p.durum === "onay_bekliyor") { komut("Onayla", `onayla ${p.id}`, "bal"); komut("İptal", `iptal ${p.id}`); }
+    for (const a of p.adimlar) if (a.durum === "hata") komut(`Tekrar ${a.id}`, `tekrar ${a.id}`);
+    for (const a of p.adimlar) if (a.durum === "bilgi_gerekli") {
+      const b = el("button", "dugme kucuk bal", `Bilgi ver ${a.id}`);
+      b.type = "button"; b.disabled = !!isVar;
+      b.addEventListener("click", () => { metin.value = `bilgi ${a.id}: `; boyAyarla(); metin.focus(); });
+      eylemler.append(b);
+    }
+    if (eylemler.children.length) li.append(eylemler);
+    return li;
+  }));
+}
+async function komutGonder(yazi) {
+  if ($("gonder").disabled) return hataGoster("Hive Mind şu an meşgul.");
+  sus();
+  const s = await cagir("gonder", yazi);
+  if (s.hata) return hataGoster(s.hata);
+  isVar = "mesaj"; fazSureMetni = "0 sn"; fazGuncelle();
+  yokla();
+}
+
 const ekipAdlari = {};
+let sonPano = null;
 async function panoYenile() {
   const p = await cagir("pano");
   const saat = $("panoSaat");
   if (p.kilitli) return;
   if (p.hata || !Array.isArray(p.ekipler)) { saat.textContent = p.hata || "Pano okunamadı"; saat.classList.add("hata"); return; }
+  sonPano = p;
   saat.classList.remove("hata");
-  saat.textContent = `Pano ${p.zaman}`;
+  saat.textContent = p.zaman;
   p.ekipler.forEach(e => { ekipAdlari[e.anahtar] = e.ad; kartCiz(e); });
+  const aktif = p.ekipler.filter(e => e.durum === "calisiyor" || e.durum === "bosta").length;
+  olcekYaz("ekipCubuk", aktif, p.ekipler.length);
+  olcekYaz("calisanCubuk", p.ekipler.filter(e => e.durum === "calisiyor").length, p.ekipler.length);
+  const bekleyen = (p.gorevler || []).filter(g => g.durum === "onay_bekliyor").length;
+  olcekYaz("bekleyenCubuk", bekleyen, 0);
+  $("canliYazi").textContent = aktif === p.ekipler.length ? "Canlı" : "Kısmi";
+  otomasyonCiz(p.otomasyonlar);
+  gorevlerCiz(p.gorevler);
 }
 
-// ---------------------------------------------------------------- onay kartı
+// ---------------------------------------------------------------- onay kartı (en yeni bekleyen plan)
+function alanMetni(alanlar) {
+  const parca = Object.entries(alanlar || {}).filter(([, v]) => v !== "" && v != null);
+  if (!parca.length) return [document.createTextNode("ek alan yok")];
+  if (parca.length === 1 && ["istek", "konu", "soru"].includes(parca[0][0])) return [document.createTextNode(String(parca[0][1]))];
+  return parca.flatMap(([k, v], i) => [...(i ? [document.createTextNode(" · ")] : []), el("i", "", k + " "), document.createTextNode(String(v))]);
+}
 let oneriAnahtar = null;
 function oneriCiz(oneri, is, sure) {
   const kap = $("oneriler");
-  const anahtar = oneri ? `${oneri.ekip}|${oneri.istek}|${is || ""}` : `bos|${is === "onay"}`;
+  const sayi = oneri && oneri.bekleyen_sayisi > 1 ? oneri.bekleyen_sayisi : 0;
+  $("kuyrukSayi").hidden = !sayi;
+  $("kuyrukSayi").textContent = sayi ? `${sayi} bekliyor` : "";
+  const anahtar = oneri ? `${oneri.id}|${oneri.istek}|${is || ""}` : `bos|${is === "onay"}`;
   if (anahtar === oneriAnahtar) {
     const not = kap.querySelector(".not");
-    if (not && oneri && is === "onay") not.textContent = `${oneri.ekip_ad} şefi çalışıyor · ${sure} sn`;
+    if (not && oneri && is === "onay") not.textContent = `Plan yürütülüyor · ${sure} sn`;
     return;
   }
   oneriAnahtar = anahtar;
   if (!oneri) {
     const bos = el("div", "oneri-bos");
     bos.append(el("b", "", "Bekleyen onay yok."),
-      document.createTextNode("Hive Mind bir şefe sormak isterse öneri burada durur; sen onaylamadan hiçbir şef çalışmaz."));
+      document.createTextNode("Hive Mind bir ekibe iş vermek isterse plan burada durur. Sen onaylamadan hiçbir şef çalışmaz."));
     kap.replaceChildren(bos);
     return;
   }
-  const kart = el("article", "oneri" + (is === "onay" ? " calisiyor" : ""));
-  kart.style.setProperty("--vurgu", EKIP_RENK[oneri.ekip] || "var(--bal)");
+  const kart = el("article", "oneri" + (is === "onay" ? " calisiyor" : "") + (oneri.eylem ? " eylem" : ""));
   const h = el("h3");
-  h.append(el("span", "", oneri.ekip_ad), document.createTextNode(" şefine sor"));
+  const baslik = oneri.tur === "sef" ? `${oneri.ekip_ad} şefine soru` : oneri.tur === "arastir" ? "Web araştırması" : oneri.ozet;
+  h.append(el("span", "no", `#${oneri.id ?? ""}`), document.createTextNode(baslik));
+  const adimlar = el("ol", "adimlar");
+  for (const a of oneri.adimlar || []) {
+    const li = el("li");
+    li.style.setProperty("--vurgu-ekip", EKIP_RENK[a.ekip] || "var(--camgobegi-acik)");
+    const b = el("div", "baslik");
+    b.append(el("b", "", a.ekip_ad || a.ekip), document.createTextNode(a.is_turu),
+      el("span", `yetki ${a.yetki}`, a.yetki === "eylem" ? "eylem" : "okur"));
+    if (a.bagimli && a.bagimli.length) b.append(el("span", "bag", `← ${a.bagimli.join(", ")}`));
+    const al = el("div", "alanlar"); al.append(...alanMetni(a.alanlar));
+    li.append(b, al);
+    adimlar.append(li);
+  }
   const dugmeler = el("div", "dugmeler");
   const onay = el("button", "dugme bal", "Onayla"), vaz = el("button", "dugme", "Vazgeç");
   onay.type = vaz.type = "button";
   onay.disabled = vaz.disabled = !!is;
+  // Bağımsız pencerede plan kimliği gönderilir; Ajan Ofisi argüman aktarmaz (orada kart = en yeni bekleyen)
+  const arg = GOMULU ? [] : [oneri.id];
   onay.addEventListener("click", async () => {
     onay.disabled = vaz.disabled = true;
     sus();
-    const s = await cagir("onayla");
+    const s = await cagir("onayla", ...arg);
     if (s.hata) hataGoster(s.hata); else { isVar = "onay"; fazGuncelle(); }   // mantıksal durum hemen
     yokla();
   });
   vaz.addEventListener("click", async () => {
     onay.disabled = vaz.disabled = true;
-    const s = await cagir("vazgec");
+    const s = await cagir("vazgec", ...arg);
     if (s.hata) hataGoster(s.hata);
-    yokla();
+    yokla(); panoYenile();
   });
   dugmeler.append(onay, vaz);
-  kart.append(el("p", "etiket", "Şef önerisi"), h, el("blockquote", "", oneri.istek), dugmeler,
-    el("p", "not", is === "onay" ? `${oneri.ekip_ad} şefi çalışıyor · ${sure} sn`
-      : is ? "Hive Mind meşgul; bitince onaylayabilirsin." : "Onaylarsan şef çalışır; uzun sürebilir."));
+  const not = is === "onay" ? `Plan yürütülüyor · ${sure} sn`
+    : is ? "Hive Mind meşgul; bitince onaylayabilirsin."
+      : oneri.eylem ? "Bu plan dosya yazar ya da betik çalıştırır. Onay kimliği kodla basılır."
+        : "Salt okur. \"hep evet " + (oneri.id ?? "N") + "\" yazarsan bu tür işler bir daha sorulmaz.";
+  kart.append(el("p", "etiket", oneri.tur === "plan" ? `Plan · ${(oneri.adimlar || []).length} adım` : "Öneri"), h, adimlar,
+    dugmeler, el("p", "not", not));
   kap.replaceChildren(kart);
 }
 
@@ -441,8 +562,8 @@ function mesajCiz(m) {
   const ust = el("div", "ust-bilgi");
   if (m.kim === "gorkem") ust.append(el("span", "", m.zaman));
   else {
-    const sinif = { kod: "kod", opus: "opus", sef: "sef", hata: "hata" }[m.kademe] || "kod";
-    const etiket = el("span", `kademe ${sinif}`, m.etiket || m.kademe || "?");
+    const sinif = { kod: "kod", opus: "opus", sef: "sef", arastir: "arastir", hata: "hata" }[m.kademe] || "kod";
+    const etiket = el("span", `kademe ${sinif}`, buyukHarf(m.etiket || m.kademe || "?"));
     if (sinif === "sef") {
       const ekip = Object.keys(ekipAdlari).find(a => m.etiket === `${ekipAdlari[a]} şefi`);
       if (ekip && EKIP_RENK[ekip]) etiket.style.setProperty("--vurgu", EKIP_RENK[ekip]);
@@ -456,7 +577,7 @@ function bosAkis() {
   if ($("akis").children.length) return;
   const li = el("li", "bos");
   li.append(el("div", "", "Hive Mind dinlemeye hazır."),
-    el("div", "", "Yaz ya da mikrofona basıp konuş. \"durum\" sorusu koddan cevaplanır, token harcamaz."));
+    el("div", "", "Yaz ya da mikrofona basıp konuş. \"durum\", \"görevler\", \"hafıza\", \"onayla N\" koddan cevaplanır, token harcamaz."));
   $("akis").append(li);
 }
 function asagiKaydir() { const a = $("akis"); a.scrollTop = a.scrollHeight; }
@@ -630,18 +751,20 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape") { if (mik.durum === "kayit" || mik.durum === "baslatiyor") kayitIptal(); else sus(); }
 });
 
-// ---------------------------------------------------------------- sesli cevap (Windows'un yerleşik konuşma motoru)
-// WebView2'nin speechSynthesis'i Windows'un yerel seslerini kullanır (bu bilgisayarda Microsoft Tolga, tr-TR).
-// Okunan sesin seviyesine erişilemez; çekirdek kelime sınırı olaylarıyla nabız atar.
+// ---------------------------------------------------------------- sesli cevap
+// Birincil: Piper (yerel Türkçe ses, Görkem 2026-10-22). Cevap cümlelere bölünür; Python her cümleyi WAV'a çevirir,
+// bir cümle çalarken sıradaki istenir (ilk ses hemen gelir). Çekirdek gerçek ses seviyesiyle (AnalyserNode) nabız atar.
+// Piper yoksa ya da hata verirse kalan cümleler Windows'un speechSynthesis'iyle okunur (Microsoft Tolga, tr-TR).
+// Mikrofona basmak ya da Esc sesi keser (sus).
 const sesVar = "speechSynthesis" in window;
+const piper = { kullan: true, ses: null, bitir: null, analiz: null, ctx: null, veri: null };
 function sesIpucu(metinIpucu) { $("sesIpucu").textContent = metinIpucu || ""; }
 function sesSec() {
-  if (!sesVar) { sesIpucu("Bu pencerede konuşma motoru yok."); return; }
+  if (!sesVar) return;
   const liste = speechSynthesis.getVoices();
   if (!liste.length) return;
   konusma.ses = liste.find(v => /^tr/i.test(v.lang) && v.localService) || liste.find(v => /^tr/i.test(v.lang))
     || liste.find(v => v.default) || liste[0];
-  sesIpucu(/^tr/i.test(konusma.ses.lang) ? "" : "Türkçe ses yüklü değil; mevcut sesle okunuyor.");
 }
 if (sesVar) { speechSynthesis.addEventListener("voiceschanged", sesSec); sesSec(); }
 
@@ -653,7 +776,7 @@ function okunacakMetin(m) {
     .replace(/^\s*[-•]\s*/gm, "")
     .replace(/\s+\n/g, "\n").trim().slice(0, 3000);
 }
-// Uzun metin tek seferde verilirse Chromium yarıda kesebiliyor: cümlelere bölünür (~220 karakter)
+// Cümlelere bölünür (~220 karakter): Piper'da ilk ses erken gelir, Chromium uzun metni yarıda kesmez
 function parcala(m) {
   const cumleler = m.split(/(?<=[.!?…:;])\s+|\n+/).filter(s => s.trim());
   const sonuc = [];
@@ -663,21 +786,54 @@ function parcala(m) {
   }
   return sonuc;
 }
-function sus() {
-  konusma.nesil++;
-  if (sesVar) speechSynthesis.cancel();
-  konusma.suruyor = false;
-  fazGuncelle();
+function piperSeviye() {
+  piper.analiz.getByteTimeDomainData(piper.veri);
+  let t = 0;
+  for (const v of piper.veri) t += ((v - 128) / 128) ** 2;
+  return Math.min(1, Math.sqrt(t / piper.veri.length) * 3.2);
 }
-function oku(m) {
-  if (!konusma.acik || !sesVar) return;
-  sus();
-  const parcalar = parcala(okunacakMetin(m));
-  if (!parcalar.length) return;
-  const nesil = konusma.nesil;
+function piperCal(url, nesil) {
+  return new Promise(coz => {
+    if (nesil !== konusma.nesil) return coz(false);
+    const a = new Audio(url);
+    piper.ses = a;
+    try {   // seviye ölçümü süstür: AudioContext kurulamazsa ses yine çalar
+      piper.ctx = piper.ctx || new AudioContext();
+      if (!piper.analiz) {
+        piper.analiz = piper.ctx.createAnalyser(); piper.analiz.fftSize = 512;
+        piper.veri = new Uint8Array(piper.analiz.fftSize);
+        piper.analiz.connect(piper.ctx.destination);
+      }
+      piper.ctx.createMediaElementSource(a).connect(piper.analiz);
+      if (piper.ctx.state === "suspended") piper.ctx.resume();
+    } catch (_) { /* seviyesiz çal */ }
+    const bitir = ok => { if (piper.ses === a) { piper.ses = null; piper.bitir = null; } coz(ok); };
+    piper.bitir = bitir;
+    a.onended = () => bitir(true);
+    a.onerror = () => bitir(false);
+    a.play().catch(e => bitir(e && e.name === "NotAllowedError" ? "izin" : false));
+  });
+}
+// Piper ile okur; okunamayan ilk cümleden itibaren kalanını döndürür (Windows sesine devredilir)
+async function piperOku(parcalar, nesil) {
+  let istek = cagir("seslendir", parcalar[0]);
+  for (let i = 0; i < parcalar.length; i++) {
+    const r = await istek;
+    if (nesil !== konusma.nesil) return [];
+    if (i + 1 < parcalar.length) istek = cagir("seslendir", parcalar[i + 1]);   // çalarken sıradakini hazırla
+    if (!r.ses) {
+      if (r.hata !== "Boş metin.") piper.kullan = false;   // Piper yok ya da çağrı izinsiz: bundan sonra Windows sesi
+      return parcalar.slice(i);
+    }
+    const sonuc = await piperCal(r.ses, nesil);
+    if (sonuc === "izin") { sesIpucu("Sesli cevap için pencereye bir kez tıkla."); return parcalar.slice(i); }   // yalnız bu mesaj
+    if (!sonuc) { if (nesil === konusma.nesil) piper.kullan = false; return nesil === konusma.nesil ? parcalar.slice(i) : []; }
+  }
+  return [];
+}
+function windowsOku(parcalar, nesil, bitti) {
+  if (!sesVar || !parcalar.length) return bitti();
   let kalan = parcalar.length;
-  konusma.suruyor = true; fazGuncelle();
-  const bitti = () => { if (nesil === konusma.nesil) { konusma.suruyor = false; fazGuncelle(); } };
   for (const p of parcalar) {
     const u = new SpeechSynthesisUtterance(p);
     if (konusma.ses) u.voice = konusma.ses;
@@ -693,6 +849,25 @@ function oku(m) {
     };
     speechSynthesis.speak(u);
   }
+}
+function sus() {
+  konusma.nesil++;
+  if (sesVar) speechSynthesis.cancel();
+  if (piper.ses) { piper.ses.pause(); const b = piper.bitir; if (b) b(false); }   // bekleyen çalma sözü çözülsün
+  konusma.suruyor = false;
+  fazGuncelle();
+}
+async function oku(m) {
+  if (!konusma.acik) return;
+  sus();
+  const parcalar = parcala(okunacakMetin(m));
+  if (!parcalar.length) return;
+  const nesil = konusma.nesil;
+  konusma.suruyor = true; fazGuncelle();
+  const bitti = () => { if (nesil === konusma.nesil) { konusma.suruyor = false; fazGuncelle(); } };
+  const kalan = piper.kullan && typeof api.seslendir === "function" ? await piperOku(parcalar, nesil) : parcalar;
+  if (nesil !== konusma.nesil) return;
+  if (kalan.length) windowsOku(kalan, nesil, bitti); else bitti();
 }
 function sesDugmesi(acik) {
   konusma.acik = acik;
@@ -819,37 +994,67 @@ function gomuluKur() {
 }
 
 // ---------------------------------------------------------------- demo (tarayıcıda köprüsüz; ?demo=1&an=...)
-// an: bosta (varsayılan) | dusunuyor | onay | konusuyor | mik | kapi | sahne (gömülü). Gerçek veri yok.
+// an: bosta (varsayılan) | dusunuyor | onay | plan | konusuyor | mik | kapi | sahne (gömülü). Gerçek veri yok.
 function demoKopru() {
   const an = PARAM.get("an") || "bosta";
   const simdi = new Date(), iso = d => `${bugunISO()}T${d}`;
   const calisan = an !== "bosta";
   const ekipler = [
-    { anahtar: "orumcek", ad: "Örümcek Ofisi", bugun_olay: 34, durum: calisan ? "calisiyor" : "bosta",
+    { anahtar: "orumcek", ad: "Spiderverse", bugun_olay: 34, durum: calisan ? "calisiyor" : "bosta",
       son_olay: { zaman: iso(calisan ? "11:41:02" : "11:09:18"), ajan: calisan ? "posta-analist" : "kalite-kontrolcu",
         olay: calisan ? "basladi" : "bitti" } },
-    { anahtar: "demir", ad: "Demir Atölye", bugun_olay: an === "onay" ? 3 : 0, durum: an === "onay" ? "calisiyor" : "sessiz",
+    { anahtar: "demir", ad: "Stark Tower", bugun_olay: an === "onay" ? 3 : 0, durum: an === "onay" ? "calisiyor" : "bosta",
       son_olay: an === "onay" ? { zaman: iso("11:42:10"), ajan: "sef", olay: "basladi" }
         : { zaman: "2026-10-16T15:12:55", ajan: "sef", olay: "panel_cevapladi" } },
-    { anahtar: "mansion", ad: "X Konağı", bugun_olay: 0, durum: "olay_yok", son_olay: null },
+    { anahtar: "mansion", ad: "X Mansion", bugun_olay: 0, durum: "olay_yok", son_olay: null },
+  ];
+  const otomasyonlar = [
+    { ad: "Sabah rutini", ekip: "orumcek", saat: "08:00", son: iso("08:00:02"), basarili: true, durum: "gecti" },
+    { ad: "Sabah rutini kontrol", ekip: "orumcek", saat: "10:00", son: iso("10:00:01"), basarili: true, durum: "gecti" },
+    { ad: "Aksam rutini", ekip: "orumcek", saat: "21:00", son: null, basarili: null, durum: "bekliyor" },
+    { ad: "Ekip toplantisi", ekip: "orumcek", saat: "22:30", son: null, basarili: null, durum: "bekliyor" },
+  ];
+  const planAdimlari = [
+    { id: 41, adim: "a1", ekip: "web", ekip_ad: "Web araştırması", is_turu: "arastir", yetki: "okur", bagimli: [],
+      alanlar: { konu: "Harmonik redüktörlerin güncel fiyat ve tedarik durumu" }, durum: "onay_bekliyor" },
+    { id: 42, adim: "a2", ekip: "demir", ekip_ad: "Stark Tower", is_turu: "tek_uzman", yetki: "eylem", bagimli: ["a1"],
+      alanlar: { proje_adi: "robot-kol", uzman: "mekanik-donanim", soru: "Bu bilgiyle redüktör seçimini değerlendir" },
+      durum: "onay_bekliyor" },
+  ];
+  const oneri = an === "onay" ? { tur: "sef", id: 17, ekip: "demir", ekip_ad: "Stark Tower", ozet: "demir şefine soru",
+    istek: "Kol projesinde hangi motor seçildi ve gerekçesi neydi?", eylem: false, bekleyen_sayisi: 1,
+    adimlar: [{ id: 40, adim: "a1", ekip: "demir", ekip_ad: "Stark Tower", is_turu: "soru", yetki: "okur", bagimli: [],
+      alanlar: { istek: "Kol projesinde hangi motor seçildi ve gerekçesi neydi? Kısa özet ver." }, durum: "onay_bekliyor" }] }
+    : an === "plan" ? { tur: "plan", id: 18, ekip: "web", ekip_ad: "Web araştırması", ozet: "Redüktör araştır, mekanikçiye değerlendirt",
+      istek: "Redüktör araştır, mekanikçiye değerlendirt (2 adım)", eylem: true, bekleyen_sayisi: 2, adimlar: planAdimlari }
+      : null;
+  const gorevler = [
+    ...(oneri ? [{ id: oneri.id, ozet: oneri.ozet, zaman: "11:41", tarih: bugunISO(), durum: "onay_bekliyor",
+      adimlar: oneri.adimlar.map(a => ({ id: a.id, ekip: a.ekip, is_turu: a.is_turu, durum: "onay_bekliyor", yetki: a.yetki, ozet: "" })) }] : []),
+    { id: 16, ozet: "Aday kol projelerini tara", zaman: "10:12", tarih: bugunISO(), durum: "tamam",
+      adimlar: [{ id: 38, ekip: "orumcek", is_turu: "soru", durum: "tamam", yetki: "okur", ozet: "3 proje brifinge girmiş." },
+        { id: 39, ekip: "demir", is_turu: "aday_tarama", durum: "tamam", yetki: "eylem", ozet: "adaylar.md'ye 3 aday eklendi." }] },
+    { id: 15, ozet: "ROS 2 MoveIt kurulumu", zaman: "09:40", tarih: bugunISO(), durum: "hata",
+      adimlar: [{ id: 37, ekip: "web", is_turu: "arastir", durum: "hata", yetki: "okur", ozet: "3 denemede olmadı: 529" }] },
   ];
   const mesajlar = an === "bosta" || an === "kapi" ? [] : [
     { kim: "gorkem", metin: "Ekipler ne durumda?", kademe: "", etiket: "", zaman: "11:38" },
-    { kim: "hive", metin: "Örümcek Ofisi: bugün 34 olay, son 11:09 · çalışıyor\nDemir Atölye: bugün 0 olay, son - · sessiz\nX Konağı: bugün 0 olay, son - · henüz olay yok",
+    { kim: "hive", metin: "Spiderverse: bugün 34 olay, son 11:09 · çalışıyor\nStark Tower: bugün 0 olay, son - · sessiz\nX Mansion: bugün 0 olay, son - · henüz olay yok",
       kademe: "kod", etiket: "kod", zaman: "11:38" },
-    { kim: "gorkem", metin: "Demir Atölye'de kol projesinde hangi motor seçilmişti?", kademe: "", etiket: "", zaman: "11:40" },
-    ...(an === "onay" || an === "konusuyor" ? [{ kim: "hive", metin: "Karar tahtasında motor seçimi yok; yalnız 'servo ile başla' maddesi var. Ayrıntı için atölye şefine sormam gerekiyor. Öneriyi sağda onayına bıraktım.",
+    { kim: "gorkem", metin: an === "plan" ? "Harmonik redüktörlerin güncel durumunu araştır, sonra robot-kol için mekanikçiye seçimi değerlendirt."
+      : "Stark Tower'da kol projesinde hangi motor seçilmişti?", kademe: "", etiket: "", zaman: "11:40" },
+    ...(an === "onay" || an === "konusuyor" || an === "plan" ? [{ kim: "hive", metin: an === "plan"
+      ? "İki adımlı plan kurdum: önce web araştırması, sonra onun bulgusuyla Stark Tower'da mekanik uzmanı. İkinci adım projeler/robot-kol/tartisma/ altına dosya yazar. Onayın sağda."
+      : "Karar tahtasında motor seçimi yok; yalnız 'servo ile başla' maddesi var. Ayrıntı için atölye şefine sormam gerekiyor. Öneriyi sağda onayına bıraktım.",
       kademe: "opus", etiket: "Hive Mind", zaman: "11:41" }] : []),
-    ...(an === "konusuyor" ? [{ kim: "hive", metin: "[demir şefi] Örnek cevap: ilk prototip için servo, tork yetmezse step motor ve dişli ikinci seçenek.",
-      kademe: "sef", etiket: "Demir Atölye şefi", zaman: "11:44" }] : []),
+    ...(an === "konusuyor" ? [{ kim: "hive", metin: "Plan #17 onaylandı (O17-3FA9C1).\n[Stark Tower · soru] tamam: İlk prototip için servo, tork yetmezse step motor ve dişli ikinci seçenek.",
+      kademe: "sef", etiket: "Stark Tower şefi", zaman: "11:44" }] : []),
   ];
-  const oneri = an === "onay" ? { ekip: "demir", ekip_ad: "Demir Atölye",
-    istek: "Kol projesinde hangi motor seçildi ve gerekçesi neydi? Kısa özet ver." } : null;
   let kayit = false;
   return {
     kapi_durum: async () => ({ acik: an !== "kapi", kurulu: true, kilitli: false, kilit_dk: 0, kalan_hak: 3 }),
     kapi_ac: async () => ({ acik: true, kurulu: true, kilitli: false, kalan_hak: 3, sonuc: "acildi" }),
-    pano: async () => ({ ekipler, zaman: simdi.toTimeString().slice(0, 8) }),
+    pano: async () => ({ ekipler, zaman: simdi.toTimeString().slice(0, 8), otomasyonlar, gorevler }),
     akis: async o => ({ mesajlar: mesajlar.slice(o), toplam: mesajlar.length,
       is: an === "dusunuyor" ? "mesaj" : null, sure: 7, oneri }),
     gonder: async m => { mesajlar.push({ kim: "gorkem", metin: m, kademe: "", etiket: "", zaman: saatSimdi() }); return { tamam: true }; },

@@ -177,17 +177,20 @@ class Kopru:
     def gonder(self, metin: str) -> dict:
         return self._sohbet.gonder(metin)
 
-    def onayla(self) -> dict:
-        return self._sohbet.onayla()
+    def onayla(self, kimlik=None) -> dict:
+        return self._sohbet.onayla(kimlik)
 
-    def vazgec(self) -> dict:
-        return self._sohbet.vazgec()
+    def vazgec(self, kimlik=None) -> dict:
+        return self._sohbet.vazgec(kimlik)
 
     def yeni(self) -> dict:
         return self._sohbet.yeni()
 
     def akis(self, ofset: int = 0) -> dict:
         return self._sohbet.akis(ofset)
+
+    def seslendir(self, metin: str) -> dict:
+        return self._sohbet.seslendir(metin)
 
 
 def _windows_kimligi() -> None:

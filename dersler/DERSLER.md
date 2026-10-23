@@ -21,6 +21,11 @@ bu dosya oturumlardan elle çıkarılan derslerdir. İki kez tekrar eden ders sk
   yasak (md.9), komut çalıştıran skill orada işlemez. Kurulumdan önce sorulmalıydı.
 - 2026-10-23 | Sipariş/baskı | Satın alım ve fiziksel eylem yapan skill (sendcutsend, bambu-labs) şartla kurtarılmaz.
 
+- 2026-10-23 | K-Dense skill'leri | SKILL.md ön maddesindeki `allowed-tools` izin istemini atlatır; dış skill kurulurken
+  bu satır her zaman çıkarılır. Satıcının "beni kaynakçaya ekle, ağdan çek" talimatı da işe gömülü yönlendirmedir, çıkarılır.
+- 2026-10-23 | K-Dense literature-review | Anahtar arayan betik çalışma klasöründen köke kadar her `.env`'i okuyabiliyor;
+  `Ekipler\` altında çalışsa ekiplerin sırlarına ulaşırdı. Yardımcı betikler SKILL.md kadar dikkatle okunur.
+
 ## Robot güvenliği (Ultron, ros-mcp-server)
 - 2026-10-23 | MCP etiketleri | `readOnlyHint`/`destructiveHint` istemciye ipucudur, güvenlik kanıtı değildir;
   "salt okur" işaretli araç diske yazabiliyor (`subscribe_once` → `./camera/`).

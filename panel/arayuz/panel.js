@@ -336,7 +336,8 @@ function kartCiz(e, tiklanir = true) {
     k = kartlar[e.anahtar] = { kok, sahne, ajan: undefined, calisiyor: null, zamanlayici: null };
   }
   const son = e.son_olay;
-  const ajan = son && son.ajan && son.ajan !== "?" ? son.ajan : null;
+  const sonAjan = son && son.ajan && son.ajan !== "?" ? son.ajan : null;
+  const ajan = "sahne_ajan" in e ? e.sahne_ajan : sonAjan;   // sahnede duran; metin her zaman son olayın ajanı
   const calisiyor = e.durum === "calisiyor";
   k.kok.dataset.durum = e.durum;
   k.kok.querySelector("h3").replaceChildren(el("i", "nokta"), document.createTextNode(e.ad));
@@ -349,7 +350,7 @@ function kartCiz(e, tiklanir = true) {
       : son.zaman.slice(8, 10) + "." + son.zaman.slice(5, 7)) : "-";
     // pano şemaya uymayan adı "?" yapar (ör. alt çizgili olaylar): o zaman yalnız ajan ve saat
     const olay = son.olay && son.olay !== "?" ? OLAY_ADI[son.olay] || String(son.olay).replace(/[_-]/g, " ") : "";
-    sonP.textContent = `${saat} · ${ajan ? ajanAdi(e.anahtar, ajan) : "bilinmeyen ajan"}${olay ? " " + olay : ""}`;
+    sonP.textContent = `${saat} · ${sonAjan ? ajanAdi(e.anahtar, sonAjan) : "bilinmeyen ajan"}${olay ? " " + olay : ""}`;
   } else sonP.textContent = e.not || "henüz olay yok";
   k.kok.setAttribute("aria-label", `${e.ad}: ${DURUM_ADI[e.durum]}, bugün ${e.bugun_olay} olay`
     + (GOMULU && tiklanir && sahneler.has(e.anahtar) ? ". Ofis sahnesini aç." : ""));
@@ -477,7 +478,9 @@ async function panoYenile() {
   saat.classList.remove("hata");
   saat.textContent = p.zaman;
   p.ekipler.forEach(e => { ekipAdlari[e.anahtar] = e.ad; kartCiz(e); });
-  kartCiz(HIVE_KART, false);   // ekip sayısına ve çubuklara girmez
+  // ekip sayısına ve çubuklara girmez; boştayken iki yüz, çalışırken çalışan ajan (paralelde ilki) döner
+  const h = p.hive || {};
+  kartCiz({ ...HIVE_KART, ...h, sahne_ajan: h.durum === "calisiyor" ? (h.calisan || [])[0] || null : null }, false);
   const aktif = p.ekipler.filter(e => e.durum === "calisiyor" || e.durum === "bosta").length;
   olcekYaz("ekipCubuk", aktif, p.ekipler.length);
   olcekYaz("calisanCubuk", p.ekipler.filter(e => e.durum === "calisiyor").length, p.ekipler.length);
@@ -1013,6 +1016,9 @@ function demoKopru() {
         : { zaman: "2026-10-16T15:12:55", ajan: "sef", olay: "panel_cevapladi" } },
     { anahtar: "mansion", ad: "X Mansion", bugun_olay: 0, durum: "olay_yok", son_olay: null },
   ];
+  const hive = calisan
+    ? { bugun_olay: 3, durum: "calisiyor", calisan: ["ultron"], son_olay: { zaman: iso("11:40:30"), ajan: "ultron", olay: "basladi" } }
+    : { bugun_olay: 2, durum: "bosta", calisan: [], son_olay: { zaman: iso("10:05:12"), ajan: "vision", olay: "bitti" } };
   const otomasyonlar = [
     { ad: "Sabah rutini", ekip: "orumcek", saat: "08:00", son: iso("08:00:02"), basarili: true, durum: "gecti" },
     { ad: "Sabah rutini kontrol", ekip: "orumcek", saat: "10:00", son: iso("10:00:01"), basarili: true, durum: "gecti" },
@@ -1059,7 +1065,7 @@ function demoKopru() {
   return {
     kapi_durum: async () => ({ acik: an !== "kapi", kurulu: true, kilitli: false, kilit_dk: 0, kalan_hak: 3 }),
     kapi_ac: async () => ({ acik: true, kurulu: true, kilitli: false, kalan_hak: 3, sonuc: "acildi" }),
-    pano: async () => ({ ekipler, zaman: simdi.toTimeString().slice(0, 8), otomasyonlar, gorevler }),
+    pano: async () => ({ ekipler, hive, zaman: simdi.toTimeString().slice(0, 8), otomasyonlar, gorevler }),
     akis: async o => ({ mesajlar: mesajlar.slice(o), toplam: mesajlar.length,
       is: an === "dusunuyor" ? "mesaj" : null, sure: 7, oneri }),
     gonder: async m => { mesajlar.push({ kim: "gorkem", metin: m, kademe: "", etiket: "", zaman: saatSimdi() }); return { tamam: true }; },

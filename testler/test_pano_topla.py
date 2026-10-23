@@ -287,3 +287,49 @@ class SonCommit(Ortam):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HiveOzeti(unittest.TestCase):
+    """Ultron/Vision kartı: kanca satırları, paralel çalışma, bayat başlangıç."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.kok = Path(self._tmp.name)
+        (self.kok / "veri" / "olaylar").mkdir(parents=True)
+
+    def yaz(self, *kayit):
+        (self.kok / "veri" / "olaylar" / "2026-10-19.jsonl").write_text(
+            "\n".join(json.dumps({"zaman": f"2026-10-19T{s}", "ajan": a, "olay": o}) for s, a, o in kayit),
+            encoding="utf-8")
+
+    def ozet(self, saat="10:30:00"):
+        from datetime import datetime
+        return pt.hive_ozeti(BUGUN, datetime.fromisoformat(f"2026-10-19T{saat}"), self.kok)
+
+    def test_paralelde_ilki_bitince_kart_sonmez(self):
+        self.yaz(("10:00:00", "ultron", "basladi"), ("10:01:00", "ultron", "basladi"), ("10:10:00", "ultron", "bitti"),
+                 ("10:05:00", "sef-demir", "basladi"))
+        o = self.ozet()
+        self.assertEqual(o["calisan"], ["ultron"])
+        self.assertEqual(o["bugun_olay"], 3)   # sef-demir sayılmaz
+        self.yaz(("10:00:00", "ultron", "basladi"), ("10:01:00", "ultron", "basladi"), ("10:10:00", "ultron", "bitti"),
+                 ("10:20:00", "ultron", "bitti"))
+        self.assertEqual(self.ozet()["calisan"], [])
+
+    def test_bayat_baslangic_calisiyor_sayilmaz_ve_dosya_yoksa_bos(self):
+        self.yaz(("08:00:00", "vision", "basladi"))
+        self.assertEqual(self.ozet("10:30:00")["calisan"], [])
+        self.assertEqual(self.ozet("08:30:00")["calisan"], ["vision"])
+        (self.kok / "veri" / "olaylar" / "2026-10-19.jsonl").unlink()
+        self.assertEqual(self.ozet(), {"bugun_olay": 0, "son_olay": None, "calisan": []})
+
+
+class OlayKancasi(unittest.TestCase):
+    def test_yalniz_ultron_ve_vision_yazilir(self):
+        sys.path.insert(0, str(YOL.parent))
+        import olay_kancasi as ok
+        self.assertEqual(ok.satir_uret({"hook_event_name": "SubagentStart", "agent_type": "Ultron"})["olay"], "basladi")
+        self.assertEqual(ok.satir_uret({"hook_event_name": "SubagentStop", "agent_type": "vision"})["ajan"], "vision")
+        self.assertIsNone(ok.satir_uret({"hook_event_name": "SubagentStart", "agent_type": "general-purpose"}))
+        self.assertIsNone(ok.satir_uret({"hook_event_name": "PreToolUse", "agent_type": "ultron"}))

@@ -163,7 +163,10 @@ def pano_ozeti() -> dict:
             durum = "bosta"
         ekipler.append({"anahtar": e["anahtar"], "ad": e["ad"], "bugun_olay": e["olaylar"]["bugun_olay"],
                         "son_olay": son, "durum": durum})
-    return {"ekipler": ekipler, "zaman": datetime.now().strftime("%H:%M:%S")}
+    h = pano_topla.hive_ozeti(datetime.now().date())
+    hive_karti = {"bugun_olay": h["bugun_olay"], "son_olay": h["son_olay"], "calisan": h["calisan"],
+                  "durum": "calisiyor" if h["calisan"] else "bosta"}
+    return {"ekipler": ekipler, "hive": hive_karti, "zaman": datetime.now().strftime("%H:%M:%S")}
 
 
 def gorev_ozeti(sinir: int = 8) -> list[dict]:

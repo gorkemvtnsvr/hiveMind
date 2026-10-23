@@ -96,6 +96,38 @@ def olay_ozeti(klasor: Path, bugun: date) -> dict:
     return ozet
 
 
+HIVE_AJANLARI = ("ultron", "vision")   # Hive Mind'ın kendi alt ajanları (kanca: betikler/olay_kancasi.py)
+ACIK_TAZELIK = timedelta(hours=1)       # bundan eski "basladi" yarım kalmış sayılır (hive_kopru.CALISMA_TAZELIK)
+
+
+def hive_ozeti(bugun: date, simdi: datetime | None = None, klasor: Path = KOK) -> dict:
+    """Ultron ve Vision'ın bugünkü olayları. Paralel çalışmada ilki bitince kart sönmesin diye son olaya değil
+    açık iş sayısına bakılır: ajan başına taze "basladi" − "bitti"."""
+    simdi = simdi or datetime.now()
+    ozet = {"bugun_olay": 0, "son_olay": None, "calisan": []}
+    try:
+        satirlar = (klasor / "veri" / "olaylar" / f"{bugun.isoformat()}.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ozet
+    acik: dict[str, list[datetime]] = {a: [] for a in HIVE_AJANLARI}
+    for satir in satirlar:
+        try:
+            k = json.loads(satir)
+        except ValueError:
+            continue
+        zaman = tarih_mi(k.get("zaman")) if isinstance(k, dict) else None
+        if not zaman or k.get("ajan") not in HIVE_AJANLARI:
+            continue
+        ozet["bugun_olay"] += 1
+        ozet["son_olay"] = {"zaman": zaman, "ajan": k["ajan"], "olay": kisa(k.get("olay"))}
+        if k.get("olay") == "basladi":
+            acik[k["ajan"]].append(datetime.fromisoformat(zaman))
+        elif k.get("olay") == "bitti" and acik[k["ajan"]]:
+            acik[k["ajan"]].pop(0)
+    ozet["calisan"] = [a for a in HIVE_AJANLARI if any(simdi - t < ACIK_TAZELIK for t in acik[a])]
+    return ozet
+
+
 def tahta_ozeti(klasor: Path) -> dict | None:
     try:
         tahta = json.loads((klasor / "kararlar" / "tahta.json").read_text(encoding="utf-8"))

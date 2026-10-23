@@ -23,7 +23,7 @@ const BASILI_TUT = 450;           // ms: bundan uzun basılırsa bas-konuş (bı
 const MIK_IPUCU = "Basılı tut ya da tıkla, bitince bırak ya da tekrar tıkla · Ctrl+Boşluk · Esc iptal";
 
 // Ekip renkleri (Ajan Ofisi'ndeki ip renkleri) ve rozetler
-const EKIP_RENK = { orumcek: "#ff5d73", demir: "#5ee9ff", mansion: "#b98cff", web: "#3fe0a0" };
+const EKIP_RENK = { orumcek: "#ff5d73", demir: "#5ee9ff", mansion: "#b98cff", web: "#3fe0a0", hive: "#f5c451" };
 const EKIP_KISA = { orumcek: "Spider", demir: "Stark", mansion: "Mansion", web: "Web", hive: "Hive" };
 const AJAN_ADI = {
   orumcek: { "sef": "Şef", "posta-eleyici": "Posta Eleyici", "posta-analist": "Posta Analist",
@@ -36,9 +36,13 @@ const AJAN_ADI = {
   mansion: { "sef": "Profesör", "analist": "Jean", "trend-izci": "Storm", "yazar": "Mystique",
     "gorsel-yonetmen": "Gambit", "video-senarist": "Deadpool", "yayin-planlayici": "Nightcrawler",
     "elestirmen": "Wolverine" },
+  hive: { "ultron": "Ultron", "vision": "Vision" },
 };
 // Ekibin olayı yokken satırda duran yüz(ler); verilmezse şef
-const BOSTA_YUZ = { mansion: ["video-senarist", "elestirmen"] };   // Deadpool + Wolverine
+const BOSTA_YUZ = { mansion: ["video-senarist", "elestirmen"], hive: ["ultron", "vision"] };   // Deadpool + Wolverine
+// Hive Mind'ın kendi ajanları (ekip değil, panoda yok): dış kaynak kapısı. Kart koddan çizilir, ofis sahnesi yok.
+const HIVE_KART = { anahtar: "hive", ad: "Hive Mind", durum: "bosta", bugun_olay: 0, son_olay: null,
+  not: "Ultron & Vision · dış skill kapısı" };
 const ROZET = { mansion: { "sef": "PX", "analist": "JG", "trend-izci": "ST", "yazar": "MY", "gorsel-yonetmen": "GA",
   "video-senarist": "DP", "yayin-planlayici": "NC", "elestirmen": "WO" } };
 const OLAY_ADI = { basladi: "başladı", bitti: "bitirdi", hata: "hata verdi", panel_dusunuyor: "panelde düşünüyor",
@@ -312,7 +316,7 @@ function bugunISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function kartCiz(e) {
+function kartCiz(e, tiklanir = true) {
   let k = kartlar[e.anahtar];
   if (!k) {
     const kok = el("article", "ekip");
@@ -321,7 +325,7 @@ function kartCiz(e) {
     const bilgi = el("div", "ekip-bilgi");
     bilgi.append(el("h3"), el("p", "son"));
     kok.append(sahne, bilgi, el("div", "durum"));
-    if (GOMULU) {   // Ajan Ofisi: satır o ekibin ofis sahnesini açar
+    if (GOMULU && tiklanir) {   // Ajan Ofisi: satır o ekibin ofis sahnesini açar
       kok.dataset.anahtar = e.anahtar;
       kok.addEventListener("click", () => sahneAc(e.anahtar));
       kok.addEventListener("keydown", o => {
@@ -346,10 +350,10 @@ function kartCiz(e) {
     // pano şemaya uymayan adı "?" yapar (ör. alt çizgili olaylar): o zaman yalnız ajan ve saat
     const olay = son.olay && son.olay !== "?" ? OLAY_ADI[son.olay] || String(son.olay).replace(/[_-]/g, " ") : "";
     sonP.textContent = `${saat} · ${ajan ? ajanAdi(e.anahtar, ajan) : "bilinmeyen ajan"}${olay ? " " + olay : ""}`;
-  } else sonP.textContent = "henüz olay yok";
+  } else sonP.textContent = e.not || "henüz olay yok";
   k.kok.setAttribute("aria-label", `${e.ad}: ${DURUM_ADI[e.durum]}, bugün ${e.bugun_olay} olay`
-    + (GOMULU && sahneler.has(e.anahtar) ? ". Ofis sahnesini aç." : ""));
-  if (GOMULU) kartGezinmesi(k.kok, e.anahtar);
+    + (GOMULU && tiklanir && sahneler.has(e.anahtar) ? ". Ofis sahnesini aç." : ""));
+  if (GOMULU && tiklanir) kartGezinmesi(k.kok, e.anahtar);
 
   // sahne: yalnız son olayın ajanı; çalışıyorsa kareler döner
   if (k.ajan === ajan && k.calisiyor === calisiyor) return;
@@ -473,6 +477,7 @@ async function panoYenile() {
   saat.classList.remove("hata");
   saat.textContent = p.zaman;
   p.ekipler.forEach(e => { ekipAdlari[e.anahtar] = e.ad; kartCiz(e); });
+  kartCiz(HIVE_KART, false);   // ekip sayısına ve çubuklara girmez
   const aktif = p.ekipler.filter(e => e.durum === "calisiyor" || e.durum === "bosta").length;
   olcekYaz("ekipCubuk", aktif, p.ekipler.length);
   olcekYaz("calisanCubuk", p.ekipler.filter(e => e.durum === "calisiyor").length, p.ekipler.length);

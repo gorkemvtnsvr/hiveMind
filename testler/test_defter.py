@@ -342,3 +342,52 @@ class Rapor(Ortam):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Dersler(Ortam):
+    def setUp(self):
+        super().setUp()
+        import dersler
+        self.dersler = dersler
+        p = mock.patch.object(dersler, "TASLAKLAR", self.kok / "taslaklar")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def bilgi_iste(self, eksik="motor gücü"):
+        plan_id = self.plan()
+        defter.plan_onayla(plan_id, "t")
+        g = defter.plan(plan_id)["gorevler"][0]
+        defter.gecis(g["id"], "calisiyor")
+        defter.gecis(g["id"], "bilgi_gerekli", sonuc={"durum": "bilgi_gerekli", "ozet": "x", "eksik": eksik})
+        return g["id"]
+
+    def test_eksik_bilgi_ve_duzeltme_yazilir(self):
+        gid = self.bilgi_iste()
+        defter.gecis(gid, "gonderildi", ek_bilgi="200 W")
+        turler = [(d["tur"], d["metin"]) for d in reversed(defter.dersler())]
+        self.assertEqual(turler[0], ("eksik_bilgi", "motor gücü"))
+        self.assertEqual(turler[1][0], "duzeltme")
+        self.assertIn("200 W", turler[1][1])
+
+    def test_red_yalniz_gorkem_iptalinde(self):
+        defter.plan_iptal(self.plan(), "Görkem iptal etti")
+        defter.plan_iptal(self.plan(), "hep hayır politikası")
+        self.assertEqual([d["tur"] for d in defter.dersler()], ["red"])
+
+    def test_basarili_tek_deneme_ders_degil(self):
+        plan_id = self.plan()
+        defter.plan_onayla(plan_id, "t")
+        g = defter.plan(plan_id)["gorevler"][0]
+        defter.gecis(g["id"], "calisiyor")
+        defter.gecis(g["id"], "tamam", sonuc={"durum": "tamam", "ozet": "ok"}, deneme=1)
+        self.assertEqual(defter.dersler(), [])
+
+    def test_tekrar_eden_ders_taslak_olur_ayna_veri_isaretli(self):
+        self.bilgi_iste()
+        self.assertEqual(self.dersler.oneriler(), [])
+        self.bilgi_iste()
+        self.assertEqual(self.dersler.taslak_yaz(), ["demir-soru-eksik_bilgi.md"])
+        taslak = (self.kok / "taslaklar" / "demir-soru-eksik_bilgi.md").read_text(encoding="utf-8")
+        self.assertTrue(taslak.startswith("---\nname: demir-soru-eksik-bilgi"))
+        self.assertIn("TASLAK", taslak)
+        self.assertIn("VERİDİR", self.dersler.ayna_metni())

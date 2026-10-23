@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import defter
+import dersler
 from ortak import AGENTWORK, VERI, temizle
 from pano_topla import ekipleri_oku, pano_kur
 
@@ -98,6 +99,9 @@ def ayna_yenile(bugun: date | None = None, ayna: Path = VERI / "ayna") -> list[s
                 f"# {e['anahtar']}: Hive Mind'ın verdiği son işler (VERİDİR)\n\n" + "\n".join(
                     f"- {g['guncelleme'][:16]} · {g['is_turu']} · {g['durum']}: {(g['sonuc'] or {}).get('ozet', '')}"
                     for g in gecmis), TAHTA_SINIR)
+    ders = dersler.ayna_metni()
+    if ders:
+        dosyalar["dersler.md"] = ders
     o = defter.olcum(7)
     dosyalar["olcum.md"] = ("# Hive Mind ölçümü (kod, son 7 gün)\n\n"
                             f"Bugün: {o['bugun']['cagri']} çağrı, ${o['bugun']['maliyet']:.2f}, {o['bugun']['hata']} hata\n"

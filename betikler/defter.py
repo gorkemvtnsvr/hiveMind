@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS politikalar (
 CREATE TABLE IF NOT EXISTS gercekler (
   id INTEGER PRIMARY KEY, metin TEXT NOT NULL UNIQUE, guven TEXT NOT NULL CHECK (guven IN ('guvenli', 'karantina')),
   kaynak TEXT NOT NULL, zaman TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS dersler (
+  id INTEGER PRIMARY KEY, zaman TEXT NOT NULL, ekip TEXT NOT NULL, is_turu TEXT NOT NULL, tur TEXT NOT NULL,
+  metin TEXT NOT NULL, gorev_id INTEGER);
 CREATE INDEX IF NOT EXISTS gorev_plan ON gorevler(plan_id);
 CREATE INDEX IF NOT EXISTS iz_zaman ON izler(zaman);
 """
@@ -155,7 +158,41 @@ def gecis(gorev_id: int, yeni: str, **alan) -> dict:
                    (yeni, _simdi(), json.dumps(sonuc, ensure_ascii=False)[:SONUC_SINIR * 2] if sonuc else None,
                     alan.get("hata_sinifi"), temizle(alan["ek_bilgi"], 500) if alan.get("ek_bilgi") else None,
                     alan.get("deneme"), gorev_id))
-        return _gorev(db.execute("SELECT * FROM gorevler WHERE id = ?", (gorev_id,)).fetchone())
+        g = _gorev(db.execute("SELECT * FROM gorevler WHERE id = ?", (gorev_id,)).fetchone())
+        ders = ders_cikar(s["durum"], g)
+        if ders:
+            db.execute("INSERT INTO dersler (zaman, ekip, is_turu, tur, metin, gorev_id) VALUES (?, ?, ?, ?, ?, ?)",
+                       (_simdi(), g["ekip"], g["is_turu"], ders[0], temizle(ders[1], 400), gorev_id))
+        return g
+
+
+# ---------------------------------------------------------------- dersler (kod, 0 token)
+def ders_cikar(eski: str, g: dict) -> tuple[str, str] | None:
+    """Geçişten ders: (tür, metin) ya da None. Şef metni yalnız veri olarak, kısaltılıp taşınır.
+      hata         : adım başarısız oldu (sınıf + neden)
+      eksik_bilgi  : şef bilgi istedi; plan bu alanı baştan vermeliydi
+      duzeltme     : Görkem eksik bilgiyi verdi (en değerli ders: bir dahaki planda bu baştan yazılmalı)
+      red          : Görkem onay beklerken planı iptal etti
+      gecici       : iş ancak birden çok denemede oldu"""
+    s = g["sonuc"] or {}
+    yeni = g["durum"]
+    if yeni == "hata":
+        return "hata", f"{g['hata_sinifi'] or '-'}: {temizle(s.get('ozet'), 200)}"
+    if yeni == "bilgi_gerekli":
+        return "eksik_bilgi", temizle(s.get("eksik") or s.get("ozet"), 200)
+    if eski == "bilgi_gerekli" and yeni == "gonderildi" and g["ek_bilgi"]:
+        return "duzeltme", f"Eksik: {temizle(s.get('eksik'), 150)} → Görkem: {temizle(g['ek_bilgi'], 200)}"
+    if eski == "onay_bekliyor" and yeni == "iptal" and s.get("ozet") == "Görkem iptal etti":
+        return "red", temizle(json.dumps(g["alanlar"], ensure_ascii=False), 200)
+    if yeni == "tamam" and (g["deneme"] or 0) > 1:
+        return "gecici", f"{g['deneme']} denemede oldu"
+    return None
+
+
+def dersler(sinir: int = 50, ekip: str | None = None) -> list[dict]:
+    with baglan() as db:
+        return [dict(s) for s in db.execute(
+            "SELECT * FROM dersler WHERE (? IS NULL OR ekip = ?) ORDER BY id DESC LIMIT ?", (ekip, ekip, sinir))]
 
 
 def plan_onayla(plan_id: int, kanal: str) -> str:

@@ -25,6 +25,7 @@ from pathlib import Path
 
 import bellek
 import defter
+import dersler
 import emirler
 import yurut
 from araclar_mcp import gorev_durumu
@@ -51,6 +52,7 @@ KOMUTLAR = [
     ("politika_sil", re.compile(r"^\s*/?politika\s+sil\s+([a-z]+)/([a-z_]+)\s*$", re.I)),
     ("maliyet", re.compile(r"^\s*/?(maliyet|harcama)\s*[?.!]*\s*$", re.I)),
     ("hafiza", re.compile(r"^\s*/?(hafıza|hafiza|bellek)\s*[?.!]*\s*$", re.I)),
+    ("dersler", re.compile(r"^\s*/?(dersler|ders)\s*[?.!]*\s*$", re.I)),
     ("unut", re.compile(r"^\s*/?unut\s+#?(\d+)\s*$", re.I)),
 ]
 
@@ -226,6 +228,8 @@ def _komut(ad: str, m: re.Match) -> dict:
                             "Görmek için: python betikler/bellek.py --karantina)")
         satirlar.append("Silmek için: \"unut N\".")
         return _cevap("\n".join(satirlar))
+    if ad == "dersler":
+        return _cevap(dersler.ozet_metni())
     if ad == "unut":
         return _cevap("Silindi." if defter.gercek_sil(int(m.group(1))) else f"{m.group(1)} numaralı gerçek yok.")
     raise AssertionError(ad)

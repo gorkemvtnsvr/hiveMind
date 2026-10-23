@@ -48,6 +48,8 @@ Plan: `..\agentWork\notlar\ust-yapay-zeka-plani.md`. Dış repolardan çıkarıl
      Spiderverse'ün `telegram_bot.py gonder` betiği yapar).
 3. Bellek ve süreklilik: gerçek çıkarımı (karantinalı), ekip başına son işler (aynada `<ekip>-son-isler.md`),
    `hafiza_ara` aracı; sohbette `hafıza`, `unut N`.
+   Ders döngüsü (kod): `defter.gecis` hata/eksik bilgi/düzeltme/red/geçici hatadan ders yazar; aynada `dersler.md`;
+   2 kez tekrar eden ders `veri/dersler/taslaklar/` altına skill taslağı olur (ekibe yalnız Görkem taşır). Sohbette `dersler`.
 4. Ses: bas-konuş (yerel Whisper) + Piper (yerel Türkçe ses, `veri/ses/tr_TR-dfki-medium.onnx`, `pip install piper-tts`).
    Cevap cümle cümle okunur, sıradaki çalarken üretilir; mikrofon ya da Esc sözü keser. Piper yoksa Windows sesi.
    Sonra: uyandırma kelimesi (Görkem erteledi).
@@ -60,6 +62,7 @@ python betikler/dagit.py <ekip> "<istek>"          # okur şef, elle
 python betikler/yurut.py <plan_id>                  # onaylı planı elle sürdür
 python betikler/rapor.py [--gun 7]
 python betikler/olc.py [--calistir | --uret N]      # --calistir her örnek için bir Opus çağrısı
+python betikler/dersler.py [--oneriler | --taslak]
 python betikler/bellek.py --liste | --karantina | --sil N
 python betikler/sabah_ozeti.py [--deneme | --kur]
 python -m unittest discover -s testler -v

@@ -34,6 +34,24 @@ bu dosya oturumlardan elle çıkarılan derslerdir. İki kez tekrar eden ders sk
 - 2026-10-23 | Robot için şart | Hız/kuvvet/konum sınırı, modelden bağımsız durdurma, simülasyon kilidi ve sunucu
   içinde (istemciye güvenmeyen) tek komutluk insan onayı kodda yoksa robotu süren araç alınmaz.
 
+## Panel
+- 2026-10-23 | Ultron/Vision görünmedi | Sprite listesine eklemek yetmez: panel yalnız panodaki ekipleri çizer. Yeni bir
+  görsel için veri yolu (kanca → olay → pano → köprü → panel) baştan sona kurulur ve ekran görüntüsüyle doğrulanır.
+- 2026-10-23 | Paralel ajan | Kartı son olaydan sürmek paralel çalışmada yanlış söner; açık iş sayısı
+  (taze "basladi" − "bitti") kullanılır, bayat başlangıç zaman sınırıyla düşer.
+- 2026-10-23 | Sahne ve metin | Kartta gösterilen yüz ile "son olay" metnindeki ajan ayrı değişkendir; tek değişken
+  "bilinmeyen ajan" hatası üretti. Demo kipinde iki durum da (boşta/çalışıyor) görüntülenir.
+- 2026-10-23 | Başsız Edge | `msedge --headless --screenshot` arka planda döner, dosya hemen yoktur:
+  `Start-Process -Wait` ve ayrı `--user-data-dir` ile çalıştırılır.
+- 2026-10-23 | Kanca ve ajan tipi | SubagentStart kancası ajanı türünden tanır; tanımı okutulmuş general-purpose ajan
+  kayda geçmez. Yeni ajan tanımları ve `.claude/settings.json` kancaları ancak yeni oturumda yüklenir.
+
+## Bağlam ve token
+- 2026-10-23 | /context | Oturumun %24'ü (~245 bin token) dosya okumaktan geldi. Bilinen dosyada `offset/limit` ya da
+  Grep; büyük dosya (yüzlerce satırlık SKILL.md, betik) baştan sona yalnız güvenlik taramasında okunur, o da Ultron'da.
+- 2026-10-23 | Alt ajan raporları | Ultron'un tam dosya tablosu ana bağlama ~10 bin token taşıdı. Dönüşte özet + RED/ŞARTLI
+  satırları istenir; tam tablo ayrı dosyaya (çağıran yazar) gider.
+
 ## Windows ve araçlar
 - 2026-10-23 | BOM | PowerShell 5.1 `Set-Content -Encoding utf8` dosyaya BOM ekler; Python `ast.parse` çöker.
   Kod dosyası Write aracıyla yazılır.

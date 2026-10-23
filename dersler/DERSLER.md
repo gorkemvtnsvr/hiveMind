@@ -67,6 +67,23 @@ bu dosya oturumlardan elle çıkarılan derslerdir. İki kez tekrar eden ders sk
 - 2026-10-23 | Alt ajan raporları | Ultron'un tam dosya tablosu ana bağlama ~10 bin token taşıdı. Dönüşte özet + RED/ŞARTLI
   satırları istenir; tam tablo ayrı dosyaya (çağıran yazar) gider.
 
+## Ekiplere aktarılacak dersler (Hive Mind ekip dosyasına yazmaz; şef/Görkem taşır)
+- **Stark Tower:** Yeni skill'ler `.claude/skills/` altında (text-to-cad, hata-ayikla, plan-yaz, dogrula, bilim
+  skill'leri); kaynakları `KAYNAK-*.md`. Betik isteyenler (cad, dfm, primer-design...) md.9 komut yasağı yüzünden
+  çalışmaz; şef doğrulama komutunu Görkem'e önerir. CAD model dosyası UTF-8 BOM'suz yazılır, `PYTHONUTF8=1`.
+  Robot süren araç için dört şart (sınır, durdurma, simülasyon, insan onayı) kodda yoksa alınmaz.
+- **Spiderverse:** `calisiyor-dogrula` ile superpowers `verification-before-completion` birleşik hali Hive'da `dogrula`;
+  istenirse Spiderverse'e de taşınabilir. Dış skill'de `allowed-tools` satırı ve satıcı atıf talimatı çıkarılır.
+- **Tüm ekipler:** Dış repo/skill Ultron taramasından ve Görkem onayından geçmeden kurulmaz; yıldız sayısı kanıt değil.
+
+## Gün sonu
+- 2026-10-23 | Gün kapanışı | Özet `notlar/gunluk/<tarih>.md`'ye, yarım işler hafızadaki `kalan-isler`'e, ekip dersleri
+  bu dosyaya "aktarılacak" diye yazılır; ekip klasörüne yalnız Görkem'in açık isteğiyle dokunulur.
+- 2026-10-23 | Dev-mods | `~/.claude/dev-mods/<oturum>/` bu oturuma bağlıdır; mod repoda `modlar/` altında yedeklenir,
+  yeni oturumda `claude --plugin-dir modlar/canli-yildiz` ile yüklenir.
+- 2026-10-23 | Görkem'in örneği | "Animasyon" denince tek satırlık yıldız değil, `example.png` gibi bir sahne
+  isteniyordu; görsel istekte önce örnek görsel var mı diye sorulur/aranır. Karakterler ekip temalı (Marvel).
+
 ## Windows ve araçlar
 - 2026-10-23 | BOM | PowerShell 5.1 `Set-Content -Encoding utf8` dosyaya BOM ekler; Python `ast.parse` çöker.
   Kod dosyası Write aracıyla yazılır.

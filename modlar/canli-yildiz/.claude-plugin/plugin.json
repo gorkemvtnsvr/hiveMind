@@ -1,0 +1,1 @@
+{ "name": "canli-yildiz", "version": "0.1.0", "description": "Claude çalışırken dönen satırın yerine canlı Claude yıldızı animasyonu (düşünüyor, araç kullanıyor, yazıyor)", "types": "./types/index.d.ts", "author": { "name": "Görkem" }, "license": "MIT" }

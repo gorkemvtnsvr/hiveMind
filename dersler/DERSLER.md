@@ -26,6 +26,13 @@ bu dosya oturumlardan elle çıkarılan derslerdir. İki kez tekrar eden ders sk
 - 2026-10-23 | K-Dense literature-review | Anahtar arayan betik çalışma klasöründen köke kadar her `.env`'i okuyabiliyor;
   `Ekipler\` altında çalışsa ekiplerin sırlarına ulaşırdı. Yardımcı betikler SKILL.md kadar dikkatle okunur.
 
+- 2026-10-23 | superpowers | "Çok token yiyor" şikâyeti using-superpowers + SessionStart hook'u + her cevaptan önce skill
+  çağırma kuralından gelir; tek skill yalnız tetiklenince yüklenir. Yöntem (metin) skill'leri kopyalanmaz, kendi
+  kurallarımızla Türkçe ve kısa yeniden yazılır (~2,5 bin → ~700 token, yabancı talimat riski yok, MIT kaynak notu).
+  Değeri betiğinde olan skill (primer-design, DOE üreteçleri) kopyalanıp kodla ayıklanır ve yasak desen taramasıyla
+  sıfır sonuç doğrulanır; sabitlenen sürümün PyPI'da varlığı kontrol edilir.
+- 2026-10-23 | Skill adları | Görkem kısa ad ister: `hata-ayikla`, `plan-yaz`, `dogrula`, `elestirel-oku`, `literatur-tara`.
+
 ## Robot güvenliği (Ultron, ros-mcp-server)
 - 2026-10-23 | MCP etiketleri | `readOnlyHint`/`destructiveHint` istemciye ipucudur, güvenlik kanıtı değildir;
   "salt okur" işaretli araç diske yazabiliyor (`subscribe_once` → `./camera/`).
@@ -46,9 +53,17 @@ bu dosya oturumlardan elle çıkarılan derslerdir. İki kez tekrar eden ders sk
 - 2026-10-23 | Kanca ve ajan tipi | SubagentStart kancası ajanı türünden tanır; tanımı okutulmuş general-purpose ajan
   kayda geçmez. Yeni ajan tanımları ve `.claude/settings.json` kancaları ancak yeni oturumda yüklenir.
 
+- 2026-10-23 | Claude Code animasyonu | "Çalışırken bir şey görmek istiyorum" isteği mod ile yapılır: `ui.render` +
+  `component: 'Spinner'` motorun "Sauteing…" satırının yerine çizer (`canli-yildiz`, dev-mods). Kare sayacı
+  `$.clock.every` ile yalnız ana turda döner, `turn.complete`'te durur, 30 dk üst sınırı var. Mod adı `claude-` ile
+  başlayamaz; tip sözleşmesi yalnız tip dışa aktarır; araç kancasına `.catch` konur. tsc kurmak yerine
+  `claude plugin validate` + `claude plugin test` (3/3) yeterli oldu. Bedeli: motorun token sayacı satırdan düşer.
+
 ## Bağlam ve token
 - 2026-10-23 | /context | Oturumun %24'ü (~245 bin token) dosya okumaktan geldi. Bilinen dosyada `offset/limit` ya da
   Grep; büyük dosya (yüzlerce satırlık SKILL.md, betik) baştan sona yalnız güvenlik taramasında okunur, o da Ultron'da.
+- 2026-10-23 | Uzun yollu grep | Scratchpad'in mutlak yolunu basan `grep -rn` çıktısı ~10 bin token yaktı (her satır
+  aynı 140 karakterlik yol). Önce `cd`, sonra göreli yol; ya da `-l`/`-c`.
 - 2026-10-23 | Alt ajan raporları | Ultron'un tam dosya tablosu ana bağlama ~10 bin token taşıdı. Dönüşte özet + RED/ŞARTLI
   satırları istenir; tam tablo ayrı dosyaya (çağıran yazar) gider.
 
